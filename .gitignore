@@ -1,0 +1,49 @@
+node_modules/
+**/node_modules/
+
+.env
+.env.*
+!.env.example
+
+dist/
+build/
+coverage/
+
+*.log
+
+.vscode/
+.idea/
+
+.DS_Store
+Thumbs.db
+
+backend/uploads/*
+!backend/uploads/.gitkeep
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build
+dist/
+build/
+
+# Temporary files
+*.swp
+*.swo
+*.log
+
+# Debug logs
+backend/error-log.txt
+frontend/build-error.txt
+
+# Personal uploads
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Local database configuration
+backend/config/config.json
