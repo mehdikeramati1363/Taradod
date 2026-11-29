@@ -13,10 +13,13 @@ module.exports = (sequelize, DataTypes) => {
             // ارتباط با درخواست
             // =====================================
 
-            Person.belongsTo(models.Request, {
-                foreignKey: 'request_id',
-                as: 'request'
-            });
+         Person.belongsTo(models.Request, {
+    foreignKey: {
+        name: "request_id",
+        allowNull: true
+    },
+    as: "request"
+});
 
 // =====================================
 // ارتباط با خودروهای اختصاص‌یافته به شخص
@@ -106,16 +109,16 @@ Person.hasMany(models.Vehicle, {
             defaultValue: false
         },
 
-        request_id: {
-            type: DataTypes.INTEGER,
-            allowNull: false
-        },
+request_id: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    defaultValue: null
+},
 
-        group_uuid: {
-            type: DataTypes.UUID,
-            allowNull: false
-        },
-
+group_uuid: {
+    type: DataTypes.UUID,
+    allowNull: false
+},
         fathername: {
             type: DataTypes.STRING,
             allowNull: true
@@ -176,10 +179,13 @@ Person.hasMany(models.Vehicle, {
         tableName: 'persons',
 
         timestamps: true
-
+//======================
     });
-
-
+console.log(
+    "PERSON REQUEST_ID MODEL:",
+    Person.rawAttributes.request_id.allowNull
+);
+//======================
     return Person;
 
 };

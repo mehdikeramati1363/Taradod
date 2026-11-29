@@ -518,79 +518,128 @@ console.log(
     }; */
 
 
+
 const finishVehicle = async (vehiclesData, groupFromForm) => {
+
     try {
-        // 1. بررسی گروه
+
+        // 1. بررسی گروه انتخاب‌شده
         const group = groupFromForm || selectedGroup;
 
-        if (!group?.group_uuid) {
+        if (!group || !group.group_uuid) {
             throw new Error("گروه پرسنلی انتخاب نشده است.");
         }
+
+        const groupUuid = group.group_uuid;
+
+        console.log("GROUP UUID:", groupUuid);
 
         // 2. بررسی اطلاعات خودروها
         if (!Array.isArray(vehiclesData) || vehiclesData.length === 0) {
             throw new Error("اطلاعات خودرویی برای ثبت ارسال نشده است.");
         }
 
-        // فعلاً شناسه درخواست ثابت است
-        const REQUEST_ID = 1;
-
         // 3. ایجاد FormData
         const formData = new FormData();
 
-        formData.append("group_uuid", String(group.group_uuid));
-        formData.append("request_id", String(REQUEST_ID));
+        formData.append("group_uuid", groupUuid);
 
         // 4. آماده‌سازی اطلاعات خودروها
         const vehiclePayload = vehiclesData.map((vehicle, index) => {
+
             if (!vehicle.type?.trim()) {
-                throw new Error(`نوع خودروی شماره ${index + 1} مشخص نشده است.`);
+                throw new Error(
+                    `نوع خودروی شماره ${index + 1} مشخص نشده است.`
+                );
             }
 
             if (!vehicle.plate?.trim()) {
-                throw new Error(`پلاک خودروی شماره ${index + 1} مشخص نشده است.`);
+                throw new Error(
+                    `پلاک خودروی شماره ${index + 1} مشخص نشده است.`
+                );
             }
 
             if (
                 vehicle.assignment_type === "person" &&
-                !Number.isSafeInteger(Number(vehicle.assigned_person_id))
+                (
+                    !vehicle.assigned_person_id ||
+                    !Number.isSafeInteger(Number(vehicle.assigned_person_id))
+                )
             ) {
-                throw new Error(`شخص مسئول خودروی شماره ${index + 1} معتبر نیست.`);
+                throw new Error(
+                    `شخص مسئول خودروی شماره ${index + 1} معتبر نیست.`
+                );
+            }
+
+            // بررسی تعلق شخص به گروه انتخاب‌شده
+            if (vehicle.assignment_type === "person") {
+
+                const personExists = group.persons?.some(
+                    person =>
+                        Number(person.id) ===
+                        Number(vehicle.assigned_person_id)
+                );
+
+                if (!personExists) {
+                    throw new Error(
+                        `شخص انتخاب‌شده برای خودروی شماره ${index + 1} عضو این گروه نیست.`
+                    );
+                }
+
             }
 
             return {
-                group_uuid: group.group_uuid,
-                request_id: REQUEST_ID,
+
+                group_uuid: groupUuid,
+
                 car_type: vehicle.type.trim(),
+
                 plate: vehicle.plate.trim(),
+
                 chassis: vehicle.chassis?.trim() || null,
+
                 color: vehicle.color?.trim() || null,
+
                 model: vehicle.model?.trim() || null,
+
                 assignment_type: vehicle.assignment_type || "group",
+
                 assigned_person_id:
                     vehicle.assignment_type === "person"
                         ? Number(vehicle.assigned_person_id)
                         : null
+
             };
+
         });
 
         // 5. افزودن اطلاعات خودروها
-        formData.append("vehicles", JSON.stringify(vehiclePayload));
+        formData.append(
+            "vehicles",
+            JSON.stringify(vehiclePayload)
+        );
 
-        // 6. افزودن تصاویر
+        // 6. افزودن تصاویر خودروها
         vehiclesData.forEach((vehicle, index) => {
+
             if (vehicle.photo instanceof File) {
+
                 formData.append(
                     `vehicles[${index}][photo]`,
                     vehicle.photo
                 );
+
             }
+
         });
 
-        // 7. لاگ اطلاعات ارسالی
-        console.log("VEHICLE GROUP UUID:", group.group_uuid);
-        console.log("VEHICLE REQUEST ID:", REQUEST_ID);
-        console.log("VEHICLE PAYLOAD:", vehiclePayload);
+        // 7. نمایش اطلاعات ارسالی
+        console.log("VEHICLE GROUP UUID:", groupUuid);
+
+        console.log(
+            "VEHICLE PAYLOAD:",
+            vehiclePayload
+        );
 
         console.log(
             "VEHICLE FORMDATA:",
@@ -600,18 +649,35 @@ const finishVehicle = async (vehiclesData, groupFromForm) => {
             }))
         );
 
-        // 8. ارسال به بک‌اند
-        const response = await api.post("/vehicles", formData);
+        console.log(
+            "FORM DATA GROUP:",
+            formData.get("group_uuid")
+        );
 
-        console.log("VEHICLE STORE RESPONSE:", response.data);
+        console.log(
+            "FORM DATA VEHICLES:",
+            formData.get("vehicles")
+        );
+
+        // 8. ارسال اطلاعات به بک‌اند
+        const response = await api.post(
+            "/vehicles",
+            formData
+        );
+
+        console.log(
+            "VEHICLE STORE RESPONSE:",
+            response.data
+        );
 
         if (!response.data?.success) {
             throw new Error(
-                response.data?.message || "ثبت خودروها ناموفق بود."
+                response.data?.message ||
+                "ثبت خودروها ناموفق بود."
             );
         }
 
-        // 9. بروزرسانی فهرست
+        // 9. بروزرسانی فهرست خودروها
         await fetchVehicles();
 
         // 10. بستن فرم
@@ -623,9 +689,15 @@ const finishVehicle = async (vehiclesData, groupFromForm) => {
         return response.data;
 
     } catch (err) {
+
         console.error(
             "VEHICLE REGISTRATION ERROR:",
             err.response?.data || err
+        );
+
+        console.error(
+            "VEHICLE ERROR MESSAGE:",
+            err.message
         );
 
         alert(
@@ -635,8 +707,11 @@ const finishVehicle = async (vehiclesData, groupFromForm) => {
         );
 
         throw err;
+
     }
+
 };
+
 
     // =====================================================
     // 8. FINISH EQUIPMENT FORM

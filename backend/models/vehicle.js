@@ -9,18 +9,12 @@ module.exports = (sequelize, DataTypes) => {
 
         static associate(models) {
 
-            // ارتباط با درخواست
-            Vehicle.belongsTo(models.Request, {
-                foreignKey: "request_id",
-                as: "request"
+            // خودرو در صورت تخصیص فردی به یک شخص متصل می‌شود
+            Vehicle.belongsTo(models.Person, {
+                foreignKey: 'assigned_person_id',
+                as: 'assignedPerson',
+                constraints: false
             });
-
-            // ارتباط با شخص مسئول خودرو
-          Vehicle.belongsTo(models.Person, {
-    foreignKey: "assigned_person_id",
-    as: "assignedPerson",
-    constraints: false
-});
 
         }
 
@@ -28,66 +22,47 @@ module.exports = (sequelize, DataTypes) => {
 
     Vehicle.init({
 
-        // شناسه گروه پرسنلی
         group_uuid: {
             type: DataTypes.UUID,
             allowNull: false
         },
 
-        // شناسه درخواست
-        request_id: {
-            type: DataTypes.INTEGER,
-            allowNull: false,
-            references: {
-                model: "requests",
-                key: "id"
-            }
-        },
-
-        // نوع خودرو
         car_type: {
             type: DataTypes.STRING,
             allowNull: false
         },
 
-        // شماره پلاک
         plate: {
             type: DataTypes.STRING,
             allowNull: false
         },
 
-        // شماره شاسی
         chassis: {
             type: DataTypes.STRING,
             allowNull: true
         },
 
-        // رنگ خودرو
         color: {
             type: DataTypes.STRING,
             allowNull: true
         },
 
-        // مدل خودرو
         model: {
             type: DataTypes.STRING,
             allowNull: true
         },
 
-        // تصویر خودرو
         photo: {
             type: DataTypes.STRING,
             allowNull: true
         },
 
-        // نوع تخصیص خودرو
         assignment_type: {
-            type: DataTypes.ENUM("group", "person"),
+            type: DataTypes.ENUM('group', 'person'),
             allowNull: false,
-            defaultValue: "group"
+            defaultValue: 'group'
         },
 
-        // شخص اختصاص‌یافته به خودرو
         assigned_person_id: {
             type: DataTypes.INTEGER,
             allowNull: true
@@ -96,8 +71,8 @@ module.exports = (sequelize, DataTypes) => {
     }, {
 
         sequelize,
-        modelName: "Vehicle",
-        tableName: "vehicles",
+        modelName: 'Vehicle',
+        tableName: 'vehicles',
         timestamps: true
 
     });

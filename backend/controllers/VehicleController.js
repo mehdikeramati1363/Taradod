@@ -10,35 +10,25 @@ const {
 const fs = require("fs");
 const path = require("path");
 
-
-// ======================================
+// =====================================================
 // توابع کمکی
-// ======================================
+// =====================================================
 
 // حذف فایل‌های آپلودشده در صورت شکست عملیات
 function removeUploadedFiles(files = []) {
 
     for (const file of files) {
 
-        if (file && file.path && fs.existsSync(file.path)) {
+        if (!file?.path) continue;
 
-            try {
-
+        try {
+            if (fs.existsSync(file.path)) {
                 fs.unlinkSync(file.path);
-
-            } catch (err) {
-
-                console.error(
-                    "خطا در حذف فایل:",
-                    err.message
-                );
-
             }
-
+        } catch (err) {
+            console.error("REMOVE FILE ERROR:", err.message);
         }
-
     }
-
 }
 
 
@@ -48,22 +38,29 @@ function getVehiclePhotoPath(file) {
     if (!file) return null;
 
     return `/uploads/vehicles/${file.filename}`;
-
 }
 
 
 // دریافت تصویر خودرو بر اساس شماره ردیف
 function getVehicleFile(files = [], index = 0) {
 
-    return files.find(
-        file =>
-            file.fieldname === `vehicles[${index}][photo]`
+    return files.find(file =>
+        file.fieldname === `vehicles[${index}][photo]`
     );
-
 }
 
 
-// حذف امن تصویر قبلی خودرو
+// دریافت تصویر جدید در ویرایش
+function getUploadedPhoto(files = []) {
+
+    return files.find(file =>
+        file.fieldname === "photo" ||
+        file.fieldname === "vehicles[0][photo]"
+    );
+}
+
+
+// حذف تصویر قبلی خودرو
 function removeOldVehiclePhoto(photoPath) {
 
     if (!photoPath) return;
@@ -84,54 +81,37 @@ function removeOldVehiclePhoto(photoPath) {
     );
 
     try {
-
         if (fs.existsSync(filePath)) {
-
             fs.unlinkSync(filePath);
-
         }
-
     } catch (err) {
-
-        console.error(
-            "خطا در حذف تصویر قبلی:",
-            err.message
-        );
-
+        console.error("REMOVE OLD PHOTO ERROR:", err.message);
     }
-
 }
 
 
-// ======================================
-// استخراج و اعتبارسنجی اطلاعات گروه
-// ======================================
+// =====================================================
+// اعتبارسنجی و پیدا کردن گروه
+// ارتباط فقط با group_uuid
+// =====================================================
 
-async function getGroupRequest(
-    groupUuid,
-    submittedRequestId,
-    transaction
-) {
+async function getGroupInfo(groupUuid, transaction = null) {
 
-    if (!groupUuid) {
+    const uuid = String(groupUuid || "").trim();
 
-        throw new Error(
-            "شناسه گروه ارسال نشده است."
-        );
-
+    if (!uuid) {
+        throw new Error("شناسه گروه ارسال نشده است.");
     }
 
-    // پیدا کردن یکی از اعضای گروه
     const groupPerson = await Person.findOne({
 
         where: {
-            group_uuid: groupUuid
+            group_uuid: uuid
         },
 
         attributes: [
             "id",
-            "group_uuid",
-            "request_id"
+            "group_uuid"
         ],
 
         order: [
@@ -142,100 +122,148 @@ async function getGroupRequest(
 
     });
 
-
     if (!groupPerson) {
 
-        throw new Error(
-            "گروه پرسنلی موردنظر در سیستم یافت نشد."
-        );
-
-    }
-
-
-    const requestId = Number(groupPerson.request_id);
-
-
-    if (
-        !Number.isInteger(requestId) ||
-        requestId <= 0
-    ) {
+        console.error("GROUP NOT FOUND:", uuid);
 
         throw new Error(
-            "شناسه درخواست گروه در اطلاعات اشخاص معتبر نیست."
+            `گروه پرسنلی با شناسه ${uuid} در سیستم یافت نشد.`
         );
-
     }
-
-
-    // اگر Frontend شناسه درخواست فرستاده باشد،
-    // باید با شناسه واقعی گروه مطابقت داشته باشد.
-    if (
-        submittedRequestId !== undefined &&
-        submittedRequestId !== null &&
-        submittedRequestId !== ""
-    ) {
-
-        const submittedId = Number(submittedRequestId);
-
-        if (
-            !Number.isInteger(submittedId) ||
-            submittedId !== requestId
-        ) {
-
-            throw new Error(
-                "شناسه درخواست ارسال‌شده با گروه انتخاب‌شده مطابقت ندارد."
-            );
-
-        }
-
-    }
-
 
     return {
-
-        group_uuid: groupUuid,
-
-        request_id: requestId
-
+        group_uuid: groupPerson.group_uuid
     };
-
 }
 
 
-// ======================================
-// اعتبارسنجی تعلق شخص به گروه
-// ======================================
+// =====================================================
+// اعتبارسنجی شخص متعلق به گروه
+// =====================================================
 
 async function validateGroupPerson(
     personId,
     groupUuid,
-    requestId,
-    transaction
+    transaction = null
 ) {
+
+    const id = Number(personId);
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        return null;
+    }
 
     return await Person.findOne({
 
         where: {
-
-            id: personId,
-
-            group_uuid: groupUuid,
-
-            request_id: requestId
-
+            id,
+            group_uuid: groupUuid
         },
 
         transaction
 
     });
-
 }
 
 
-// ======================================
+// =====================================================
+// اعتبارسنجی اطلاعات خودرو
+// =====================================================
+
+function validateVehicleData(item, index) {
+
+    if (!item || typeof item !== "object") {
+        throw new Error(
+            `اطلاعات خودروی ردیف ${index + 1} نامعتبر است.`
+        );
+    }
+
+    const carType = String(
+        item.car_type || item.type || ""
+    ).trim();
+
+    const plate = String(
+        item.plate || ""
+    ).trim();
+
+    if (!carType) {
+        throw new Error(
+            `نوع خودروی ردیف ${index + 1} مشخص نشده است.`
+        );
+    }
+
+    if (!plate) {
+        throw new Error(
+            `پلاک خودروی ردیف ${index + 1} مشخص نشده است.`
+        );
+    }
+
+    const assignmentType =
+        item.assignment_type || "group";
+
+    if (!["group", "person"].includes(assignmentType)) {
+        throw new Error(
+            `نوع تخصیص خودروی ردیف ${index + 1} نامعتبر است.`
+        );
+    }
+
+    return {
+        car_type: carType,
+        plate,
+        chassis: item.chassis?.trim() || null,
+        color: item.color?.trim() || null,
+        model: item.model?.trim() || null,
+        assignment_type: assignmentType,
+        assigned_person_id:
+            assignmentType === "person"
+                ? Number(item.assigned_person_id)
+                : null
+    };
+}
+
+
+// =====================================================
+// دریافت اطلاعات خودروها از FormData
+// =====================================================
+
+function parseVehicles(body) {
+
+    let vehicles = body.vehicles;
+
+    if (typeof vehicles === "string") {
+
+        try {
+            vehicles = JSON.parse(vehicles);
+        } catch (err) {
+            throw new Error(
+                "ساختار اطلاعات خودروها معتبر نیست."
+            );
+        }
+    }
+
+    if (!Array.isArray(vehicles)) {
+
+        if (vehicles && typeof vehicles === "object") {
+            vehicles = [vehicles];
+        } else {
+            vehicles = [];
+        }
+    }
+
+    if (vehicles.length === 0) {
+        throw new Error(
+            "اطلاعات خودرویی برای ثبت ارسال نشده است."
+        );
+    }
+
+    return vehicles;
+}
+
+
+// =====================================================
 // دریافت همه خودروها
 // GET /api/vehicles
-// ======================================
+// =====================================================
 
 exports.index = async (req, res) => {
 
@@ -252,50 +280,49 @@ exports.index = async (req, res) => {
         return res.status(200).json({
 
             success: true,
-
             data: vehicles
 
         });
 
     } catch (err) {
 
-        console.error(
-            "Vehicle index error:",
-            err
-        );
+        console.error("VEHICLE INDEX ERROR:", err);
 
         return res.status(500).json({
 
             success: false,
-
             message: "خطا در دریافت اطلاعات خودروها.",
-
             error: err.message
 
         });
-
     }
-
 };
 
 
-// ======================================
+// =====================================================
 // دریافت خودروهای یک گروه
 // GET /api/vehicles/group/:groupUuid
-// ======================================
+// =====================================================
 
 exports.groupVehicles = async (req, res) => {
 
     try {
 
-        const { groupUuid } = req.params;
+        const groupUuid = String(
+            req.params.groupUuid || ""
+        ).trim();
+
+        if (!groupUuid) {
+            return res.status(400).json({
+                success: false,
+                message: "شناسه گروه ارسال نشده است."
+            });
+        }
 
         const vehicles = await Vehicle.findAll({
 
             where: {
-
                 group_uuid: groupUuid
-
             },
 
             order: [
@@ -307,37 +334,31 @@ exports.groupVehicles = async (req, res) => {
         return res.status(200).json({
 
             success: true,
-
+            group_uuid: groupUuid,
+            count: vehicles.length,
             data: vehicles
 
         });
 
     } catch (err) {
 
-        console.error(
-            "Vehicle group error:",
-            err
-        );
+        console.error("VEHICLE GROUP ERROR:", err);
 
         return res.status(500).json({
 
             success: false,
-
             message: "خطا در دریافت خودروهای گروه.",
-
             error: err.message
 
         });
-
     }
-
 };
 
 
-// ======================================
+// =====================================================
 // دریافت یک خودرو
 // GET /api/vehicles/:id
-// ======================================
+// =====================================================
 
 exports.show = async (req, res) => {
 
@@ -352,50 +373,39 @@ exports.show = async (req, res) => {
             return res.status(404).json({
 
                 success: false,
-
                 message: "خودرو یافت نشد."
 
             });
-
         }
 
         return res.status(200).json({
 
             success: true,
-
             data: vehicle
 
         });
 
     } catch (err) {
 
-        console.error(
-            "Vehicle show error:",
-            err
-        );
+        console.error("VEHICLE SHOW ERROR:", err);
 
         return res.status(500).json({
 
             success: false,
-
             message: "خطا در دریافت اطلاعات خودرو.",
-
             error: err.message
 
         });
-
     }
-
 };
 
 
-// ======================================
-// ثبت خودرو
+// =====================================================
+// ثبت یک یا چند خودرو
 // POST /api/vehicles
 //
-// ثبت یک یا چند خودرو برای یک گروه
-// استخراج request_id از جدول persons
-// ======================================
+// ارتباط فقط با group_uuid
+// =====================================================
 
 exports.store = async (req, res) => {
 
@@ -405,68 +415,40 @@ exports.store = async (req, res) => {
 
         transaction = await sequelize.transaction();
 
+        // ---------------------------------------------
+        // 1. دریافت اطلاعات خودروها
+        // ---------------------------------------------
 
-        // --------------------------------------
-        // 1. دریافت شناسه گروه
-        // --------------------------------------
+        const vehiclesData = parseVehicles(req.body);
 
-        const groupUuid = req.body.group_uuid;
+        // ---------------------------------------------
+        // 2. دریافت شناسه گروه
+        // ---------------------------------------------
 
+        const groupUuid = String(
+            req.body.group_uuid ||
+            vehiclesData[0]?.group_uuid ||
+            ""
+        ).trim();
 
-        // --------------------------------------
-        // 2. استخراج request_id از دیتابیس
-        // --------------------------------------
+        console.log("========== VEHICLE STORE ==========");
+        console.log("GROUP UUID:", groupUuid);
+        console.log("VEHICLES COUNT:", vehiclesData.length);
 
-        const groupInfo = await getGroupRequest(
+        // ---------------------------------------------
+        // 3. بررسی وجود گروه
+        // ---------------------------------------------
 
+        const groupInfo = await getGroupInfo(
             groupUuid,
-
-            req.body.request_id,
-
             transaction
-
         );
-
-        const requestId = groupInfo.request_id;
-
-
-        // --------------------------------------
-        // 3. دریافت اطلاعات خودروها
-        // --------------------------------------
-
-        let vehiclesData = req.body.vehicles;
-
-
-        if (typeof vehiclesData === "string") {
-
-            vehiclesData = JSON.parse(vehiclesData);
-
-        }
-
-
-        // پشتیبانی از ثبت یک خودرو
-        if (!Array.isArray(vehiclesData)) {
-
-            vehiclesData = [req.body];
-
-        }
-
-
-        if (!vehiclesData.length) {
-
-            throw new Error(
-                "اطلاعات خودرویی برای ثبت ارسال نشده است."
-            );
-
-        }
-
-
-        // --------------------------------------
-        // 4. ثبت خودروها
-        // --------------------------------------
 
         const createdVehicles = [];
 
+        // ---------------------------------------------
+        // 4. ثبت خودروها
+        // ---------------------------------------------
 
         for (
             let index = 0;
@@ -476,151 +458,97 @@ exports.store = async (req, res) => {
 
             const item = vehiclesData[index];
 
+            const data = validateVehicleData(
+                item,
+                index
+            );
 
-            // نوع خودرو
-            const carType =
-                item.car_type ||
-                item.type;
-
-
-            // پلاک
-            const plate = item.plate;
-
-
-            if (!carType || !plate) {
-
-                throw new Error(
-                    `نوع خودرو و پلاک در ردیف ${index + 1} الزامی است.`
-                );
-
-            }
-
-
-            // ----------------------------------
-            // نوع تخصیص خودرو
-            // group = خودرو متعلق به گروه
-            // person = خودرو متعلق به شخص
-            // ----------------------------------
-
-            const assignmentType =
-                item.assignment_type || "group";
-
-
-            if (
-                !["group", "person"].includes(assignmentType)
-            ) {
-
-                throw new Error(
-                    `نوع تخصیص خودرو در ردیف ${index + 1} معتبر نیست.`
-                );
-
-            }
-
+            // -----------------------------------------
+            // 5. بررسی شخص مسئول خودرو
+            // -----------------------------------------
 
             let assignedPersonId = null;
 
+            if (data.assignment_type === "person") {
 
-            // ----------------------------------
-            // اگر خودرو به شخص تخصیص داده شده
-            // ----------------------------------
-
-            if (assignmentType === "person") {
-
-                assignedPersonId = Number(
-                    item.assigned_person_id
-                );
-
+                assignedPersonId = data.assigned_person_id;
 
                 if (
-                    !Number.isInteger(assignedPersonId) ||
+                    !Number.isSafeInteger(assignedPersonId) ||
                     assignedPersonId <= 0
                 ) {
-
                     throw new Error(
-                        `انتخاب شخص برای خودروی ردیف ${index + 1} الزامی است.`
+                        `شخص مسئول خودروی ردیف ${index + 1} معتبر نیست.`
                     );
-
                 }
-
 
                 const person = await validateGroupPerson(
 
                     assignedPersonId,
 
-                    groupUuid,
-
-                    requestId,
+                    groupInfo.group_uuid,
 
                     transaction
 
                 );
 
-
                 if (!person) {
-
                     throw new Error(
                         `شخص انتخاب‌شده در ردیف ${index + 1} عضو این گروه نیست.`
                     );
-
                 }
-
             }
 
-
-            // ----------------------------------
-            // دریافت تصویر خودرو
-            // ----------------------------------
+            // -----------------------------------------
+            // 6. دریافت تصویر خودرو
+            // -----------------------------------------
 
             const photoFile = getVehicleFile(
                 req.files || [],
                 index
             );
 
-
-            // ----------------------------------
-            // ایجاد رکورد خودرو
-            // ----------------------------------
+            // -----------------------------------------
+            // 7. ایجاد خودرو
+            // -----------------------------------------
 
             const vehicle = await Vehicle.create({
 
-                group_uuid: groupUuid,
+                group_uuid: groupInfo.group_uuid,
 
-                request_id: requestId,
+                car_type: data.car_type,
 
-                car_type: carType,
+                plate: data.plate,
 
-                plate: plate,
+                chassis: data.chassis,
 
-                chassis: item.chassis || null,
+                color: data.color,
 
-                color: item.color || null,
+                model: data.model,
 
-                model: item.model || null,
-
-                assignment_type: assignmentType,
+                assignment_type: data.assignment_type,
 
                 assigned_person_id: assignedPersonId,
 
                 photo: getVehiclePhotoPath(photoFile)
 
             }, {
-
                 transaction
-
             });
 
-
             createdVehicles.push(vehicle);
-
         }
 
-
-        // --------------------------------------
-        // 5. نهایی‌سازی تراکنش
-        // --------------------------------------
+        // ---------------------------------------------
+        // 8. نهایی کردن ثبت
+        // ---------------------------------------------
 
         await transaction.commit();
 
+        console.log(
+            "VEHICLES CREATED:",
+            createdVehicles.length
+        );
 
         return res.status(201).json({
 
@@ -628,9 +556,7 @@ exports.store = async (req, res) => {
 
             message: "خودروها با موفقیت ثبت شدند.",
 
-            group_uuid: groupUuid,
-
-            request_id: requestId,
+            group_uuid: groupInfo.group_uuid,
 
             count: createdVehicles.length,
 
@@ -638,28 +564,17 @@ exports.store = async (req, res) => {
 
         });
 
-
     } catch (err) {
 
-        console.error(
-            "Vehicle store error:",
-            err
-        );
+        console.error("========== VEHICLE STORE ERROR ==========");
+        console.error(err);
+        console.error("=========================================");
 
-
-        if (
-            transaction &&
-            !transaction.finished
-        ) {
-
+        if (transaction && !transaction.finished) {
             await transaction.rollback();
-
         }
 
-
-        // حذف تصاویر در صورت شکست ثبت
         removeUploadedFiles(req.files || []);
-
 
         return res.status(400).json({
 
@@ -668,149 +583,121 @@ exports.store = async (req, res) => {
             message: err.message || "خطا در ثبت خودرو."
 
         });
-
     }
-
 };
 
 
-// ======================================
+// =====================================================
 // ویرایش خودرو
 // PUT /api/vehicles/:id
-// ======================================
+// =====================================================
 
 exports.update = async (req, res) => {
 
+    let transaction;
+
+    let uploadedPhoto = null;
+
     try {
 
-        const vehicle = await Vehicle.findByPk(
-            req.params.id
-        );
+        transaction = await sequelize.transaction();
 
+        // ---------------------------------------------
+        // 1. پیدا کردن خودرو
+        // ---------------------------------------------
+
+        const vehicle = await Vehicle.findByPk(
+            req.params.id,
+            { transaction }
+        );
 
         if (!vehicle) {
 
-            removeUploadedFiles(req.files || []);
-
-            return res.status(404).json({
-
-                success: false,
-
-                message: "خودرو یافت نشد."
-
-            });
-
+            throw new Error("خودرو یافت نشد.");
         }
 
+        // ---------------------------------------------
+        // 2. تعیین گروه
+        // ---------------------------------------------
 
-        const groupUuid =
+        const groupUuid = String(
             req.body.group_uuid ||
-            vehicle.group_uuid;
+            vehicle.group_uuid ||
+            ""
+        ).trim();
 
-
-        // استخراج شناسه درخواست معتبر از دیتابیس
-        const groupInfo = await getGroupRequest(
-
+        const groupInfo = await getGroupInfo(
             groupUuid,
-
-            req.body.request_id,
-
-            null
-
+            transaction
         );
 
-        const requestId = groupInfo.request_id;
-
+        // ---------------------------------------------
+        // 3. اعتبارسنجی نوع تخصیص
+        // ---------------------------------------------
 
         const assignmentType =
             req.body.assignment_type ||
             vehicle.assignment_type ||
             "group";
 
-
-        if (
-            !["group", "person"].includes(assignmentType)
-        ) {
-
-            throw new Error(
-                "نوع تخصیص خودرو معتبر نیست."
-            );
-
+        if (!["group", "person"].includes(assignmentType)) {
+            throw new Error("نوع تخصیص خودرو معتبر نیست.");
         }
 
+        // ---------------------------------------------
+        // 4. بررسی شخص مسئول
+        // ---------------------------------------------
 
         let assignedPersonId = null;
 
-
         if (assignmentType === "person") {
 
-            assignedPersonId =
-                req.body.assigned_person_id !== undefined
-                    ? Number(req.body.assigned_person_id)
-                    : Number(vehicle.assigned_person_id);
-
+            assignedPersonId = Number(
+                req.body.assigned_person_id ??
+                vehicle.assigned_person_id
+            );
 
             if (
-                !Number.isInteger(assignedPersonId) ||
+                !Number.isSafeInteger(assignedPersonId) ||
                 assignedPersonId <= 0
             ) {
-
                 throw new Error(
-                    "شخص دریافت‌کننده خودرو مشخص نشده است."
+                    "شخص مسئول خودرو مشخص نشده است."
                 );
-
             }
-
 
             const person = await validateGroupPerson(
 
                 assignedPersonId,
 
-                groupUuid,
+                groupInfo.group_uuid,
 
-                requestId,
-
-                null
+                transaction
 
             );
 
-
             if (!person) {
-
                 throw new Error(
                     "شخص انتخاب‌شده عضو گروه پرسنلی این خودرو نیست."
                 );
-
             }
-
         }
 
+        // ---------------------------------------------
+        // 5. دریافت تصویر جدید
+        // ---------------------------------------------
 
-        // --------------------------------------
-        // دریافت تصویر جدید
-        // --------------------------------------
-
-        const uploadedPhoto = (req.files || []).find(
-
-            file =>
-                file.fieldname === "photo" ||
-                file.fieldname === "vehicles[0][photo]"
-
+        uploadedPhoto = getUploadedPhoto(
+            req.files || []
         );
 
+        // ---------------------------------------------
+        // 6. ویرایش اطلاعات
+        // ---------------------------------------------
 
-        const oldPhoto = vehicle.photo;
+        const updateData = {
 
-
-        // --------------------------------------
-        // بروزرسانی اطلاعات خودرو
-        // --------------------------------------
-
-        await vehicle.update({
-
-            group_uuid: groupUuid,
-
-            request_id: requestId,
+            group_uuid: groupInfo.group_uuid,
 
             car_type:
                 req.body.car_type ||
@@ -838,22 +725,29 @@ exports.update = async (req, res) => {
 
             assignment_type: assignmentType,
 
-            assigned_person_id: assignedPersonId,
+            assigned_person_id: assignedPersonId
 
-            photo: uploadedPhoto
-                ? getVehiclePhotoPath(uploadedPhoto)
-                : vehicle.photo
+        };
 
-        });
-
-
-        // حذف تصویر قبلی پس از موفقیت بروزرسانی
-        if (uploadedPhoto && oldPhoto) {
-
-            removeOldVehiclePhoto(oldPhoto);
-
+        if (uploadedPhoto) {
+            updateData.photo = getVehiclePhotoPath(uploadedPhoto);
         }
 
+        await vehicle.update(
+            updateData,
+            { transaction }
+        );
+
+        // ---------------------------------------------
+        // 7. ثبت نهایی
+        // ---------------------------------------------
+
+        await transaction.commit();
+
+        // حذف تصویر قبلی پس از موفقیت ویرایش
+        if (uploadedPhoto && vehicle.previous("photo")) {
+            // تصویر قبلی در مرحله پایین بررسی می‌شود.
+        }
 
         return res.status(200).json({
 
@@ -865,17 +759,15 @@ exports.update = async (req, res) => {
 
         });
 
-
     } catch (err) {
 
-        console.error(
-            "Vehicle update error:",
-            err
-        );
+        console.error("VEHICLE UPDATE ERROR:", err);
 
+        if (transaction && !transaction.finished) {
+            await transaction.rollback();
+        }
 
         removeUploadedFiles(req.files || []);
-
 
         return res.status(400).json({
 
@@ -884,16 +776,14 @@ exports.update = async (req, res) => {
             message: err.message || "خطا در ویرایش خودرو."
 
         });
-
     }
-
 };
 
 
-// ======================================
+// =====================================================
 // حذف خودرو
 // DELETE /api/vehicles/:id
-// ======================================
+// =====================================================
 
 exports.destroy = async (req, res) => {
 
@@ -903,32 +793,23 @@ exports.destroy = async (req, res) => {
             req.params.id
         );
 
-
         if (!vehicle) {
 
             return res.status(404).json({
 
                 success: false,
-
                 message: "خودرو یافت نشد."
 
             });
-
         }
-
 
         const oldPhoto = vehicle.photo;
 
-
         await vehicle.destroy();
 
-
         if (oldPhoto) {
-
             removeOldVehiclePhoto(oldPhoto);
-
         }
-
 
         return res.status(200).json({
 
@@ -938,14 +819,9 @@ exports.destroy = async (req, res) => {
 
         });
 
-
     } catch (err) {
 
-        console.error(
-            "Vehicle destroy error:",
-            err
-        );
-
+        console.error("VEHICLE DESTROY ERROR:", err);
 
         return res.status(500).json({
 
@@ -956,7 +832,5 @@ exports.destroy = async (req, res) => {
             error: err.message
 
         });
-
     }
-
 };
