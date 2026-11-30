@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 
 import api from "../services/api";
 
@@ -16,19 +16,103 @@ import {
     UserPlus,
     Car,
     Settings,
-    RefreshCw,
     Users,
     AlertCircle,
-    CheckCircle2
+    CheckCircle2,
+    RefreshCw
 } from "lucide-react";
 
 
+// =====================================================
+// HELPERS
+// =====================================================
+
+// استخراج رکوردهای ثبت‌شده از پاسخ Backend
+const extractRecords = (response, key) => {
+
+    const data = response?.data ?? response;
+
+    if (Array.isArray(data)) {
+        return data;
+    }
+
+    if (Array.isArray(data?.[key])) {
+        return data[key];
+    }
+
+    if (Array.isArray(data?.data)) {
+        return data.data;
+    }
+
+    if (Array.isArray(data?.data?.[key])) {
+        return data.data[key];
+    }
+
+    if (data && typeof data === "object") {
+
+        if (data.id !== undefined) {
+            return [data];
+        }
+
+    }
+
+    return [];
+};
+
+
+// جلوگیری از ثبت تکراری رکوردهای دارای ID
+const appendUnique = (previous, incoming) => {
+
+    const existingIds = new Set(
+        previous
+            .filter(item => item.id != null)
+            .map(item => String(item.id))
+    );
+
+    const newRecords = incoming.filter(item => {
+
+        if (!item || typeof item !== "object") {
+            return false;
+        }
+
+        if (item.id == null) {
+            return true;
+        }
+
+        return !existingIds.has(String(item.id));
+
+    });
+
+    return [...previous, ...newRecords];
+
+};
+
+
+// حذف File از اطلاعاتی که در State نگهداری می‌شوند
+const removeFileObjects = (item) => {
+
+    const {
+        photo,
+        ...rest
+    } = item;
+
+    return rest;
+
+};
+
+
+// =====================================================
+// HOME
+// =====================================================
+
 export default function Home() {
+
 
     // =====================================================
     // 1. STATE MANAGEMENT
     // =====================================================
 
+    // فقط اطلاعات ثبت‌شده در نشست فعلی
     const [persons, setPersons] = useState([]);
     const [vehicles, setVehicles] = useState([]);
     const [equipments, setEquipments] = useState([]);
@@ -36,191 +120,25 @@ export default function Home() {
     const [modal, setModal] = useState(null);
 
     const [selectedPerson, setSelectedPerson] = useState(null);
+
     const [selectedGroup, setSelectedGroup] = useState(null);
 
-    const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
 
     const [lastUpdate, setLastUpdate] = useState(null);
 
 
     // =====================================================
-    // 2. FETCH PERSONS
-    // GET /api/persons
-    // =====================================================
-//********************* */
-
-const fetchEquipments = useCallback(async () => {
-    try {
-        const response = await api.get("/equipments");
-
-        console.log(
-            "EQUIPMENTS API RESPONSE:",
-            response.data
-        );
-
-        const receivedEquipments =
-            Array.isArray(response.data?.data)
-                ? response.data.data
-                : Array.isArray(response.data)
-                    ? response.data
-                    : [];
-
-        setEquipments(receivedEquipments);
-
-        return true;
-
-    } catch (error) {
-        console.error(
-            "FETCH EQUIPMENTS ERROR:",
-            error.response?.data || error
-        );
-
-        return false;
-    }
-}, []);
-
-//******************* */
-    const fetchPersons = useCallback(async () => {
-
-        setLoading(true);
-        setError("");
-
-        try {
-
-            const response = await api.get("/persons", {
-                params: {
-                    page: 1,
-                    limit: 100
-                }
-            });
-
-            console.log(
-                "PERSONS API RESPONSE:",
-                response.data
-            );
-
-            const receivedPersons =
-                Array.isArray(response.data?.data)
-                    ? response.data.data
-                    : Array.isArray(response.data)
-                        ? response.data
-                        : null;
-
-            if (!receivedPersons) {
-
-                console.error(
-                    "INVALID PERSONS RESPONSE:",
-                    response.data
-                );
-
-                setError(
-                    "ساختار اطلاعات دریافتی از سرور صحیح نیست."
-                );
-
-                return false;
-            }
-
-            setPersons(receivedPersons);
-            setLastUpdate(new Date());
-
-            return true;
-
-        } catch (err) {
-
-            console.error(
-                "FETCH PERSONS ERROR:",
-                err.response?.data || err
-            );
-
-            if (err.response) {
-
-                setError(
-                    err.response.data?.message ||
-                    `خطا در دریافت اطلاعات (${err.response.status})`
-                );
-
-            } else if (err.request) {
-
-                setError(
-                    "سرور در دسترس نیست. اتصال Backend را بررسی کنید."
-                );
-
-            } else {
-
-                setError(
-                    "دریافت اطلاعات با خطای غیرمنتظره مواجه شد."
-                );
-
-            }
-
-            return false;
-
-        } finally {
-
-            setLoading(false);
-
-        }
-
-    }, []);
-
-
-    // =====================================================
-    // 3. FETCH VEHICLES
-    // GET /api/vehicles
-    // =====================================================
-
-    const fetchVehicles = useCallback(async () => {
-
-        try {
-
-            const response = await api.get("/vehicles");
-
-            console.log(
-                "VEHICLES API RESPONSE:",
-                response.data
-            );
-
-            const receivedVehicles =
-                Array.isArray(response.data?.data)
-                    ? response.data.data
-                    : Array.isArray(response.data)
-                        ? response.data
-                        : [];
-
-            setVehicles(receivedVehicles);
-
-            return true;
-
-        } catch (err) {
-
-            console.error(
-                "FETCH VEHICLES ERROR:",
-                err.response?.data || err
-            );
-
-            return false;
-
-        }
-
-    }, []);
-
-
-    // =====================================================
-    // 4. SEARCH GROUP
+    // 2. SEARCH GROUP
     // GET /api/groups/search?q=...
     // =====================================================
 
-    const handleSearchGroup = useCallback(async (query) => {
+    const handleSearchGroup = async (query) => {
 
         const searchText = String(query || "").trim();
 
         if (!searchText) {
-
-            throw new Error(
-                "شناسه گروه را وارد کنید."
-            );
-
+            throw new Error("شناسه گروه را وارد کنید.");
         }
 
         try {
@@ -241,8 +159,7 @@ const fetchEquipments = useCallback(async () => {
             if (payload?.success === false) {
 
                 throw new Error(
-                    payload.message ||
-                    "خطا در جست‌وجوی گروه"
+                    payload.message || "خطا در جست‌وجوی گروه"
                 );
 
             }
@@ -256,188 +173,241 @@ const fetchEquipments = useCallback(async () => {
                         : [];
 
             if (groups.length === 0) {
-
-                throw new Error(
-                    "گروهی با این مشخصات پیدا نشد."
-                );
-
+                throw new Error("گروهی با این مشخصات پیدا نشد.");
             }
 
             if (groups.length > 1) {
-
                 throw new Error(
                     "چند گروه پیدا شد؛ لطفاً شناسه دقیق گروه را وارد کنید."
                 );
-
             }
 
             const group = groups[0];
-console.log(
-    "SELECTED GROUP DETAILS:",
-    JSON.stringify({
-        group_uuid: group.group_uuid,
-        request_id: group.request_id,
-        persons: group.persons
-    }, null, 2)
-);
+
             if (!group.group_uuid) {
-
-                throw new Error(
-                    "شناسه گروه معتبر نیست."
-                );
-
+                throw new Error("شناسه گروه معتبر نیست.");
             }
 
             const normalizedGroup = {
                 ...group,
-
                 persons: Array.isArray(group.persons)
                     ? group.persons
                     : []
             };
 
+            console.log(
+                "SELECTED GROUP DETAILS:",
+                normalizedGroup
+            );
+
             setSelectedGroup(normalizedGroup);
 
             return normalizedGroup;
 
-        } catch (error) {
+        } catch (err) {
 
             console.error(
                 "GROUP SEARCH ERROR:",
-                error.response?.data || error
+                err.response?.data || err
             );
 
             throw new Error(
-                error.response?.data?.message ||
-                error.message ||
+                err.response?.data?.message ||
+                err.message ||
                 "خطا در جست‌وجوی گروه"
             );
 
         }
 
-    }, []);
+    };
 
 
     // =====================================================
-    // 5. INITIAL DATA LOAD
-    // =====================================================
-
-    useEffect(() => {
-
-        fetchPersons();
-        fetchVehicles();
-         fetchEquipments();
-
-    }, [fetchPersons, fetchVehicles]);
-
-
-    // =====================================================
-    // 6. FINISH PERSON FORM
+    // 3. FINISH PERSON FORM
     // POST /api/persons
     // =====================================================
 
-    const finishPerson = async (personsData) => {
+    const finishPerson = async (createdPersons) => {
 
-        console.log(
-            "PERSON FORM SUBMITTED:",
-            personsData
-        );
-
-        const success = await fetchPersons();
-
-        if (success) {
+        try {
 
             console.log(
-                "PERSON LIST UPDATED SUCCESSFULLY"
+                "PERSON FORM SUBMITTED:",
+                createdPersons
             );
 
-        }
+            const savedPersons = extractRecords(
+                createdPersons,
+                "persons"
+            );
 
-        setModal(null);
-        setSelectedPerson(null);
-        setSelectedGroup(null);
+            if (savedPersons.length === 0) {
+
+                console.warn(
+                    "PERSON RESPONSE DOES NOT CONTAIN SAVED RECORDS:",
+                    createdPersons
+                );
+
+                throw new Error(
+                    "ثبت انجام شده است، اما اطلاعات اشخاص ثبت‌شده از فرم دریافت نشد. پاسخ Backend را بررسی کنید."
+                );
+
+            }
+
+            setPersons(previous =>
+                appendUnique(previous, savedPersons)
+            );
+
+            setLastUpdate(new Date());
+
+            console.log(
+                "NEW PERSONS ADDED:",
+                savedPersons
+            );
+
+            setModal(null);
+            setSelectedPerson(null);
+            setSelectedGroup(null);
+
+        } catch (err) {
+
+            console.error(
+                "FINISH PERSON ERROR:",
+                err
+            );
+
+            alert(err.message || "خطا در نمایش اشخاص ثبت‌شده");
+
+            throw err;
+
+        }
 
     };
 
 
     // =====================================================
-    // 7. FINISH VEHICLE FORM
+    // 4. FINISH VEHICLE FORM
     // POST /api/vehicles
     // =====================================================
 
-    /* const finishVehicle = async (vehiclesData, groupFromForm) => {
+    const finishVehicle = async (vehiclesData, groupFromForm) => {
 
         try {
 
             // -----------------------------------------
-            // 7-1. بررسی گروه انتخاب‌شده
+            // 4-1. بررسی گروه
             // -----------------------------------------
 
             const group = groupFromForm || selectedGroup;
 
             if (!group?.group_uuid) {
-
-                throw new Error(
-                    "گروه پرسنلی انتخاب نشده است."
-                );
-
+                throw new Error("گروه پرسنلی انتخاب نشده است.");
             }
 
-            if (
-                !group.request_id ||
-                !Number.isSafeInteger(Number(group.request_id)) ||
-                Number(group.request_id) < 1
-            ) {
+            const groupUuid = group.group_uuid;
 
-                throw new Error(
-                    "شناسه درخواست گروه معتبر نیست. اطلاعات جست‌وجوی گروه را بررسی کنید."
-                );
-
-            }
+            // -----------------------------------------
+            // 4-2. بررسی اطلاعات خودروها
+            // -----------------------------------------
 
             if (
                 !Array.isArray(vehiclesData) ||
                 vehiclesData.length === 0
             ) {
-
                 throw new Error(
                     "اطلاعات خودرویی برای ثبت ارسال نشده است."
                 );
-
             }
 
             // -----------------------------------------
-            // 7-2. ایجاد FormData
-            // فقط یک بار تعریف می‌شود
+            // 4-3. ایجاد FormData
             // -----------------------------------------
 
             const formData = new FormData();
 
             formData.append(
                 "group_uuid",
-                String(group.group_uuid)
-            );
-
-            formData.append(
-                "request_id",
-                String(group.request_id)
+                groupUuid
             );
 
             // -----------------------------------------
-            // 7-3. آماده‌سازی اطلاعات خودروها
+            // 4-4. آماده‌سازی خودروها
             // -----------------------------------------
 
-            const vehiclePayload = vehiclesData.map((vehicle) => {
+            const vehiclePayload = vehiclesData.map((vehicle, index) => {
 
-                const {
-                    photo,
-                    photoPreview,
-                    ...vehicleInfo
-                } = vehicle;
+                if (!vehicle.type?.trim()) {
+                    throw new Error(
+                        `نوع خودروی شماره ${index + 1} مشخص نشده است.`
+                    );
+                }
 
-                return vehicleInfo;
+                if (!vehicle.plate?.trim()) {
+                    throw new Error(
+                        `پلاک خودروی شماره ${index + 1} مشخص نشده است.`
+                    );
+                }
+
+                if (
+                    vehicle.assignment_type === "person" &&
+                    (
+                        !vehicle.assigned_person_id ||
+                        !Number.isSafeInteger(
+                            Number(vehicle.assigned_person_id)
+                        )
+                    )
+                ) {
+                    throw new Error(
+                        `شخص مسئول خودروی شماره ${index + 1} معتبر نیست.`
+                    );
+                }
+
+                // بررسی عضویت شخص در گروه
+                if (vehicle.assignment_type === "person") {
+
+                    const personExists = group.persons?.some(
+                        person =>
+                            Number(person.id) ===
+                            Number(vehicle.assigned_person_id)
+                    );
+
+                    if (!personExists) {
+                        throw new Error(
+                            `شخص انتخاب‌شده برای خودروی شماره ${index + 1} عضو این گروه نیست.`
+                        );
+                    }
+
+                }
+
+                return {
+
+                    group_uuid: groupUuid,
+
+                    car_type: vehicle.type.trim(),
+
+                    plate: vehicle.plate.trim(),
+
+                    chassis: vehicle.chassis?.trim() || null,
+
+                    color: vehicle.color?.trim() || null,
+
+                    model: vehicle.model?.trim() || null,
+
+                    assignment_type:
+                        vehicle.assignment_type || "group",
+
+                    assigned_person_id:
+                        vehicle.assignment_type === "person"
+                            ? Number(vehicle.assigned_person_id)
+                            : null
+
+                };
 
             });
+
+            // -----------------------------------------
+            // 4-5. افزودن اطلاعات خودروها
+            // -----------------------------------------
 
             formData.append(
                 "vehicles",
@@ -445,7 +415,7 @@ console.log(
             );
 
             // -----------------------------------------
-            // 7-4. افزودن تصاویر خودروها
+            // 4-6. افزودن تصاویر
             // -----------------------------------------
 
             vehiclesData.forEach((vehicle, index) => {
@@ -462,12 +432,12 @@ console.log(
             });
 
             // -----------------------------------------
-            // 7-5. نمایش اطلاعات ارسالی
+            // 4-7. نمایش اطلاعات ارسالی
             // -----------------------------------------
 
             console.log(
-                "VEHICLE GROUP:",
-                group
+                "VEHICLE GROUP UUID:",
+                groupUuid
             );
 
             console.log(
@@ -477,16 +447,18 @@ console.log(
 
             console.log(
                 "VEHICLE FORMDATA:",
-                Array.from(formData.entries()).map(([key, value]) => ({
-                    key,
-                    value: value instanceof File
-                        ? value.name
-                        : value
-                }))
+                Array.from(formData.entries()).map(
+                    ([key, value]) => ({
+                        key,
+                        value: value instanceof File
+                            ? value.name
+                            : value
+                    })
+                )
             );
 
             // -----------------------------------------
-            // 7-6. ارسال به Backend
+            // 4-8. ارسال به Backend
             // -----------------------------------------
 
             const response = await api.post(
@@ -500,34 +472,65 @@ console.log(
             );
 
             if (!response.data?.success) {
-
                 throw new Error(
                     response.data?.message ||
                     "ثبت خودروها ناموفق بود."
+                );
+            }
+
+            // -----------------------------------------
+            // 4-9. دریافت رکوردهای ثبت‌شده از پاسخ
+            // بدون GET
+            // -----------------------------------------
+
+            let savedVehicles = extractRecords(
+                response.data,
+                "vehicles"
+            );
+
+            // در صورت عدم برگشت رکوردها از Backend،
+            // از اطلاعات فرم برای نمایش موقت استفاده می‌شود.
+
+            if (savedVehicles.length === 0) {
+
+                savedVehicles = vehiclesData.map(
+                    (vehicle, index) => ({
+
+                        ...removeFileObjects(vehicle),
+
+                        ...vehiclePayload[index],
+
+                        photoPreview:
+                            vehicle.photoPreview || null
+
+                    })
                 );
 
             }
 
             // -----------------------------------------
-            // 7-7. بروزرسانی فهرست خودروها
+            // 4-10. افزودن خودروهای جدید به State
             // -----------------------------------------
 
-            await fetchVehicles();
+            setVehicles(previous =>
+                appendUnique(previous, savedVehicles)
+            );
 
-            // -----------------------------------------
-            // 7-8. پیام موفقیت
-            // -----------------------------------------
+            setLastUpdate(new Date());
 
-            alert(
-                "خودروها با موفقیت ثبت شدند."
+            console.log(
+                "NEW VEHICLES ADDED:",
+                savedVehicles
             );
 
             // -----------------------------------------
-            // 7-9. بستن فرم
+            // 4-11. بستن فرم
             // -----------------------------------------
 
             setModal(null);
             setSelectedGroup(null);
+
+            alert("خودروها با موفقیت ثبت شدند.");
 
             return response.data;
 
@@ -536,6 +539,11 @@ console.log(
             console.error(
                 "VEHICLE REGISTRATION ERROR:",
                 err.response?.data || err
+            );
+
+            console.error(
+                "VEHICLE ERROR MESSAGE:",
+                err.message
             );
 
             alert(
@@ -548,344 +556,266 @@ console.log(
 
         }
 
-    }; */
+    };
 
 
+    // =====================================================
+    // 5. FINISH EQUIPMENT FORM
+    // POST /api/equipments
+    // =====================================================
 
-const finishVehicle = async (vehiclesData, groupFromForm) => {
+    const finishEquipment = async (data, group) => {
 
-    try {
+        try {
 
-        // 1. بررسی گروه انتخاب‌شده
-        const group = groupFromForm || selectedGroup;
+            // -----------------------------------------
+            // 5-1. بررسی گروه
+            // -----------------------------------------
 
-        if (!group || !group.group_uuid) {
-            throw new Error("گروه پرسنلی انتخاب نشده است.");
-        }
+            const selected = group || selectedGroup;
 
-        const groupUuid = group.group_uuid;
-
-        console.log("GROUP UUID:", groupUuid);
-
-        // 2. بررسی اطلاعات خودروها
-        if (!Array.isArray(vehiclesData) || vehiclesData.length === 0) {
-            throw new Error("اطلاعات خودرویی برای ثبت ارسال نشده است.");
-        }
-
-        // 3. ایجاد FormData
-        const formData = new FormData();
-
-        formData.append("group_uuid", groupUuid);
-
-        // 4. آماده‌سازی اطلاعات خودروها
-        const vehiclePayload = vehiclesData.map((vehicle, index) => {
-
-            if (!vehicle.type?.trim()) {
+            if (!selected?.group_uuid) {
                 throw new Error(
-                    `نوع خودروی شماره ${index + 1} مشخص نشده است.`
+                    "گروه پرسنلی انتخاب نشده است."
                 );
             }
 
-            if (!vehicle.plate?.trim()) {
+            if (!Array.isArray(data) || data.length === 0) {
                 throw new Error(
-                    `پلاک خودروی شماره ${index + 1} مشخص نشده است.`
+                    "حداقل یک تجهیز باید ثبت شود."
                 );
             }
 
-            if (
-                vehicle.assignment_type === "person" &&
-                (
-                    !vehicle.assigned_person_id ||
-                    !Number.isSafeInteger(Number(vehicle.assigned_person_id))
-                )
-            ) {
-                throw new Error(
-                    `شخص مسئول خودروی شماره ${index + 1} معتبر نیست.`
-                );
-            }
+            // -----------------------------------------
+            // 5-2. ایجاد FormData
+            // -----------------------------------------
 
-            // بررسی تعلق شخص به گروه انتخاب‌شده
-            if (vehicle.assignment_type === "person") {
+            const formData = new FormData();
 
-                const personExists = group.persons?.some(
-                    person =>
-                        Number(person.id) ===
-                        Number(vehicle.assigned_person_id)
-                );
+            formData.append(
+                "group_uuid",
+                selected.group_uuid
+            );
 
-                if (!personExists) {
+            // -----------------------------------------
+            // 5-3. آماده‌سازی تجهیزات و تصاویر
+            // -----------------------------------------
+
+            let photoIndex = 0;
+
+            const equipmentPayload = data.map((item, index) => {
+
+                const title = String(
+                    item.title || item.name || ""
+                ).trim();
+
+                const quantity = Number(item.quantity);
+
+                if (!title) {
                     throw new Error(
-                        `شخص انتخاب‌شده برای خودروی شماره ${index + 1} عضو این گروه نیست.`
+                        `عنوان تجهیز شماره ${index + 1} الزامی است.`
                     );
                 }
 
-            }
+                if (
+                    !Number.isInteger(quantity) ||
+                    quantity < 1
+                ) {
+                    throw new Error(
+                        `تعداد تجهیز شماره ${index + 1} معتبر نیست.`
+                    );
+                }
 
-            return {
+                let currentPhotoIndex = null;
 
-                group_uuid: groupUuid,
+                if (item.photo instanceof File) {
 
-                car_type: vehicle.type.trim(),
+                    currentPhotoIndex = photoIndex++;
 
-                plate: vehicle.plate.trim(),
+                    formData.append(
+                        "photos",
+                        item.photo
+                    );
 
-                chassis: vehicle.chassis?.trim() || null,
+                }
 
-                color: vehicle.color?.trim() || null,
+                return {
 
-                model: vehicle.model?.trim() || null,
+                    title,
 
-                assignment_type: vehicle.assignment_type || "group",
+                    quantity,
 
-                assigned_person_id:
-                    vehicle.assignment_type === "person"
-                        ? Number(vehicle.assigned_person_id)
-                        : null
+                    description: item.description || null,
 
-            };
+                    applicant_id: item.applicant_id || null,
 
-        });
+                    person_id: item.person_id || null,
 
-        // 5. افزودن اطلاعات خودروها
-        formData.append(
-            "vehicles",
-            JSON.stringify(vehiclePayload)
-        );
+                    photoIndex: currentPhotoIndex
 
-        // 6. افزودن تصاویر خودروها
-        vehiclesData.forEach((vehicle, index) => {
+                };
 
-            if (vehicle.photo instanceof File) {
+            });
 
-                formData.append(
-                    `vehicles[${index}][photo]`,
-                    vehicle.photo
-                );
+            // -----------------------------------------
+            // 5-4. افزودن اطلاعات تجهیزات
+            // -----------------------------------------
 
-            }
-
-        });
-
-        // 7. نمایش اطلاعات ارسالی
-        console.log("VEHICLE GROUP UUID:", groupUuid);
-
-        console.log(
-            "VEHICLE PAYLOAD:",
-            vehiclePayload
-        );
-
-        console.log(
-            "VEHICLE FORMDATA:",
-            Array.from(formData.entries()).map(([key, value]) => ({
-                key,
-                value: value instanceof File ? value.name : value
-            }))
-        );
-
-        console.log(
-            "FORM DATA GROUP:",
-            formData.get("group_uuid")
-        );
-
-        console.log(
-            "FORM DATA VEHICLES:",
-            formData.get("vehicles")
-        );
-
-        // 8. ارسال اطلاعات به بک‌اند
-        const response = await api.post(
-            "/vehicles",
-            formData
-        );
-
-        console.log(
-            "VEHICLE STORE RESPONSE:",
-            response.data
-        );
-
-        if (!response.data?.success) {
-            throw new Error(
-                response.data?.message ||
-                "ثبت خودروها ناموفق بود."
+            formData.append(
+                "equipments",
+                JSON.stringify(equipmentPayload)
             );
-        }
 
-        // 9. بروزرسانی فهرست خودروها
-        await fetchVehicles();
+            // -----------------------------------------
+            // 5-5. نمایش اطلاعات ارسالی
+            // -----------------------------------------
 
-        // 10. بستن فرم
-        setModal(null);
-        setSelectedGroup(null);
-
-        alert("خودروها با موفقیت ثبت شدند.");
-
-        return response.data;
-
-    } catch (err) {
-
-        console.error(
-            "VEHICLE REGISTRATION ERROR:",
-            err.response?.data || err
-        );
-
-        console.error(
-            "VEHICLE ERROR MESSAGE:",
-            err.message
-        );
-
-        alert(
-            err.response?.data?.message ||
-            err.message ||
-            "خطا در ثبت اطلاعات خودرو."
-        );
-
-        throw err;
-
-    }
-
-};
-
-
-    // =====================================================
-    // 8. FINISH EQUIPMENT FORM
-    // =====================================================
-
-
-
-// =====================================================
-// 8. FINISH EQUIPMENT FORM
-// POST /api/equipments
-// ثبت تجهیزات همراه تصاویر
-// =====================================================
-
-const finishEquipment = async (data, group) => {
-    try {
-        // 1. بررسی گروه
-        const selected = group || selectedGroup;
-
-        if (!selected?.group_uuid) {
-            throw new Error("گروه پرسنلی انتخاب نشده است.");
-        }
-
-        if (!Array.isArray(data) || data.length === 0) {
-            throw new Error("حداقل یک تجهیز باید ثبت شود.");
-        }
-
-        // 2. ایجاد FormData
-        const formData = new FormData();
-
-        formData.append("group_uuid", selected.group_uuid);
-
-        // 3. آماده‌سازی تجهیزات و اتصال هر عکس به رکورد خودش
-        let photoIndex = 0;
-
-        const equipmentPayload = data.map((item, index) => {
-            const title = String(
-                item.title || item.name || ""
-            ).trim();
-
-            const quantity = Number(item.quantity);
-
-            if (!title) {
-                throw new Error(
-                    `عنوان تجهیز شماره ${index + 1} الزامی است.`
-                );
-            }
-
-            if (!Number.isInteger(quantity) || quantity < 1) {
-                throw new Error(
-                    `تعداد تجهیز شماره ${index + 1} معتبر نیست.`
-                );
-            }
-
-            let currentPhotoIndex = null;
-
-            if (item.photo instanceof File) {
-                currentPhotoIndex = photoIndex++;
-
-                formData.append("photos", item.photo);
-            }
-
-            return {
-                title,
-                quantity,
-                description: item.description || null,
-                applicant_id: item.applicant_id || null,
-                person_id: item.person_id || null,
-                photoIndex: currentPhotoIndex
-            };
-        });
-
-        // 4. افزودن اطلاعات تجهیزات
-        formData.append(
-            "equipments",
-            JSON.stringify(equipmentPayload)
-        );
-
-        // 5. نمایش اطلاعات ارسالی در Console
-        console.log("EQUIPMENT GROUP UUID:", selected.group_uuid);
-
-        console.log("EQUIPMENT PAYLOAD:", equipmentPayload);
-
-        console.log(
-            "EQUIPMENT FORMDATA:",
-            Array.from(formData.entries()).map(([key, value]) => ({
-                key,
-                value: value instanceof File
-                    ? value.name
-                    : value
-            }))
-        );
-
-        // 6. ارسال به Backend
-        const response = await api.post(
-            "/equipments",
-            formData
-        );
-
-        console.log("EQUIPMENT STORE RESPONSE:", response.data);
-
-        if (!response.data?.success) {
-            throw new Error(
-                response.data?.message || "ثبت تجهیزات ناموفق بود."
+            console.log(
+                "EQUIPMENT GROUP UUID:",
+                selected.group_uuid
             );
+
+            console.log(
+                "EQUIPMENT PAYLOAD:",
+                equipmentPayload
+            );
+
+            console.log(
+                "EQUIPMENT FORMDATA:",
+                Array.from(formData.entries()).map(
+                    ([key, value]) => ({
+                        key,
+                        value: value instanceof File
+                            ? value.name
+                            : value
+                    })
+                )
+            );
+
+            // -----------------------------------------
+            // 5-6. ارسال به Backend
+            // -----------------------------------------
+
+            const response = await api.post(
+                "/equipments",
+                formData
+            );
+
+            console.log(
+                "EQUIPMENT STORE RESPONSE:",
+                response.data
+            );
+
+            if (!response.data?.success) {
+                throw new Error(
+                    response.data?.message ||
+                    "ثبت تجهیزات ناموفق بود."
+                );
+            }
+
+            // -----------------------------------------
+            // 5-7. دریافت رکوردها از پاسخ Backend
+            // بدون GET
+            // -----------------------------------------
+
+            let savedEquipments = extractRecords(
+                response.data,
+                "equipments"
+            );
+
+            // اگر Backend رکوردها را برنگرداند،
+            // اطلاعات فرم به صورت موقت نمایش داده می‌شود.
+
+            if (savedEquipments.length === 0) {
+
+                savedEquipments = data.map(
+                    (item, index) => ({
+
+                        ...removeFileObjects(item),
+
+                        ...equipmentPayload[index],
+
+                        photoPreview:
+                            item.photoPreview || null
+
+                    })
+                );
+
+            }
+
+            // -----------------------------------------
+            // 5-8. افزودن تجهیزات به State
+            // -----------------------------------------
+
+            setEquipments(previous =>
+                appendUnique(previous, savedEquipments)
+            );
+
+            setLastUpdate(new Date());
+
+            console.log(
+                "NEW EQUIPMENTS ADDED:",
+                savedEquipments
+            );
+
+            // -----------------------------------------
+            // 5-9. بستن فرم
+            // -----------------------------------------
+
+            setModal(null);
+            setSelectedGroup(null);
+
+            alert(
+                "تجهیزات و تصاویر با موفقیت ثبت شدند."
+            );
+
+            return response.data;
+
+        } catch (err) {
+
+            console.error(
+                "========== SAVE EQUIPMENT ERROR =========="
+            );
+
+            console.error(
+                "ERROR MESSAGE:",
+                err.message
+            );
+
+            console.error(
+                "HTTP STATUS:",
+                err.response?.status
+            );
+
+            console.error(
+                "API RESPONSE:",
+                err.response?.data
+            );
+
+            console.error(
+                "REQUEST URL:",
+                err.config?.url
+            );
+
+            console.error(
+                "==========================================="
+            );
+
+            alert(
+                err.response?.data?.message ||
+                err.message ||
+                "خطا در ثبت تجهیزات"
+            );
+
+            throw err;
+
         }
 
-        // 7. دریافت مجدد تجهیزات از دیتابیس
-        await fetchEquipments();
-
-        // 8. بستن فرم
-        setModal(null);
-
-        setSelectedGroup(null);
-
-        alert("تجهیزات و تصاویر با موفقیت ثبت شدند.");
-
-        return response.data;
-
-    } catch (error) {
-        console.error("========== SAVE EQUIPMENT ERROR ==========");
-
-        console.error("ERROR MESSAGE:", error.message);
-        console.error("HTTP STATUS:", error.response?.status);
-        console.error("API RESPONSE:", error.response?.data);
-        console.error("REQUEST URL:", error.config?.url);
-
-        console.error("===========================================");
-
-        alert(
-            error.response?.data?.message ||
-            error.message ||
-            "خطا در ثبت تجهیزات"
-        );
-
-        throw error;
-    }
-};
+    };
 
 
     // =====================================================
-    // 9. SELECT PERSON
+    // 6. SELECT PERSON
     // =====================================================
 
     const handleSelectPerson = (person) => {
@@ -901,27 +831,23 @@ const finishEquipment = async (data, group) => {
 
 
     // =====================================================
-    // 10. OPEN MODAL
+    // 7. OPEN MODAL
     // =====================================================
 
-  const openModal = (type) => {
+    const openModal = (type) => {
 
-    setSelectedPerson(null);
+        setSelectedPerson(null);
+        setError("");
 
-    if (
-        type === "person" ||
-        type === "vehicle" ||
-        type === "equipment"
-    ) {
         setSelectedGroup(null);
-    }
 
-    setModal(type);
+        setModal(type);
 
-};
+    };
+
 
     // =====================================================
-    // 11. CLOSE MODAL
+    // 8. CLOSE MODAL
     // =====================================================
 
     const closeModal = () => {
@@ -932,20 +858,22 @@ const finishEquipment = async (data, group) => {
 
         setSelectedGroup(null);
 
+        setError("");
+
     };
 
 
     // =====================================================
-    // 12. LAST UPDATE
+    // 9. LAST UPDATE
     // =====================================================
 
     const formattedLastUpdate = lastUpdate
         ? lastUpdate.toLocaleTimeString("fa-IR")
-        : "هنوز بروزرسانی نشده";
+        : "هنوز اطلاعاتی ثبت نشده";
 
 
     // =====================================================
-    // 13. UI
+    // 10. UI
     // =====================================================
 
     return (
@@ -988,75 +916,31 @@ const finishEquipment = async (data, group) => {
 
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="
+                        hidden md:flex
+                        items-center gap-2
+                        px-4 py-3
+                        bg-white rounded-xl
+                        shadow-sm
+                        text-sm text-gray-500
+                    ">
 
-                        <div className="
-                            hidden md:flex
-                            items-center gap-2
-                            px-4 py-3
-                            bg-white rounded-xl
-                            shadow-sm
-                            text-sm text-gray-500
-                        ">
+                        <CheckCircle2 size={18} />
 
-                            <CheckCircle2 size={18} />
+                        <span>
+                            آخرین ثبت:
+                        </span>
 
-                            <span>
-                                آخرین بروزرسانی:
-                            </span>
-
-                            <span className="font-bold text-gray-700">
-                                {formattedLastUpdate}
-                            </span>
-
-                        </div>
-
-                        <button
-                            type="button"
-                            onClick={async () => {
-
-                                await fetchPersons();
-                                await fetchVehicles();
-                                 await fetchEquipments();
-
-                            }}
-                            disabled={loading}
-                            className="
-                                flex items-center gap-2
-                                px-5 py-3
-                                rounded-xl
-                                bg-blue-900
-                                text-white shadow
-                                hover:bg-blue-800
-                                transition
-                                disabled:opacity-50
-                            "
-                        >
-
-                            <RefreshCw
-                                size={19}
-                                className={
-                                    loading
-                                        ? "animate-spin"
-                                        : ""
-                                }
-                            />
-
-                            <span>
-                                {loading
-                                    ? "در حال دریافت..."
-                                    : "بروزرسانی"
-                                }
-                            </span>
-
-                        </button>
+                        <span className="font-bold text-gray-700">
+                            {formattedLastUpdate}
+                        </span>
 
                     </div>
 
                 </div>
 
 
-                {/* API ERROR */}
+                {/* ERROR MESSAGE */}
 
                 {error && (
 
@@ -1200,7 +1084,7 @@ const finishEquipment = async (data, group) => {
                         <div>
 
                             <p className="text-gray-500 text-sm">
-                                تعداد اشخاص
+                                اشخاص ثبت‌شده در این نشست
                             </p>
 
                             <p className="
@@ -1236,7 +1120,7 @@ const finishEquipment = async (data, group) => {
                         <div>
 
                             <p className="text-gray-500 text-sm">
-                                تعداد خودروها
+                                خودروهای ثبت‌شده در این نشست
                             </p>
 
                             <p className="
@@ -1272,7 +1156,7 @@ const finishEquipment = async (data, group) => {
                         <div>
 
                             <p className="text-gray-500 text-sm">
-                                تعداد تجهیزات
+                                تجهیزات ثبت‌شده در این نشست
                             </p>
 
                             <p className="
@@ -1323,82 +1207,32 @@ const finishEquipment = async (data, group) => {
                                     text-xl font-bold
                                     text-blue-900
                                 ">
-                                    لیست اشخاص
+                                    لیست اشخاص ثبت‌شده
                                 </h2>
 
                                 <p className="
                                     text-gray-500
                                     text-sm mt-1
                                 ">
-                                    اطلاعات ثبت‌شده در سامانه
+                                    اشخاصی که در نشست فعلی ثبت شده‌اند
                                 </p>
 
                             </div>
 
-                            <div className="flex items-center gap-3">
-
-                                <span className="
-                                    px-4 py-2 rounded-xl
-                                    bg-blue-50
-                                    text-blue-900
-                                    text-sm font-bold
-                                ">
-                                    {persons.length} نفر
-                                </span>
-
-                                <button
-                                    type="button"
-                                    onClick={fetchPersons}
-                                    disabled={loading}
-                                    className="
-                                        p-2.5 rounded-xl
-                                        bg-gray-100
-                                        hover:bg-gray-200
-                                        transition
-                                        disabled:opacity-50
-                                    "
-                                    title="بروزرسانی لیست"
-                                >
-
-                                    <RefreshCw
-                                        size={19}
-                                        className={
-                                            loading
-                                                ? "animate-spin"
-                                                : ""
-                                        }
-                                    />
-
-                                </button>
-
-                            </div>
+                            <span className="
+                                px-4 py-2 rounded-xl
+                                bg-blue-50
+                                text-blue-900
+                                text-sm font-bold
+                            ">
+                                {persons.length} نفر
+                            </span>
 
                         </div>
 
                         <div className="p-5">
 
-                            {loading && persons.length === 0 ? (
-
-                                <div className="
-                                    py-16 text-center
-                                    text-gray-500
-                                ">
-
-                                    <RefreshCw
-                                        size={32}
-                                        className="
-                                            mx-auto mb-4
-                                            animate-spin
-                                        "
-                                    />
-
-                                    <p>
-                                        در حال دریافت لیست اشخاص...
-                                    </p>
-
-                                </div>
-
-                            ) : persons.length === 0 ? (
+                            {persons.length === 0 ? (
 
                                 <div className="
                                     py-16 text-center
@@ -1414,11 +1248,12 @@ const finishEquipment = async (data, group) => {
                                     />
 
                                     <p className="font-bold">
-                                        اطلاعاتی برای نمایش وجود ندارد
+                                        هنوز شخصی ثبت نشده است
                                     </p>
 
                                     <p className="text-sm mt-2">
-                                        هنوز شخصی در سامانه ثبت نشده است.
+                                        پس از ثبت اطلاعات تکی یا گروهی،
+                                        اشخاص در این قسمت نمایش داده می‌شوند.
                                     </p>
 
                                 </div>
@@ -1438,10 +1273,279 @@ const finishEquipment = async (data, group) => {
 
                 </div>
 
+
+                {/* VEHICLES SESSION LIST */}
+
+                <div className="w-full mt-8">
+
+                    <div className="
+                        bg-white rounded-3xl
+                        shadow-lg overflow-hidden
+                    ">
+
+                        <div className="
+                            p-6 border-b border-gray-100
+                            flex items-center justify-between
+                        ">
+
+                            <div>
+
+                                <h2 className="
+                                    text-xl font-bold
+                                    text-green-800
+                                ">
+                                    خودروهای ثبت‌شده
+                                </h2>
+
+                                <p className="
+                                    text-gray-500 text-sm mt-1
+                                ">
+                                    اطلاعات خودروهای ثبت‌شده در نشست فعلی
+                                </p>
+
+                            </div>
+
+                            <span className="
+                                px-4 py-2 rounded-xl
+                                bg-green-50 text-green-800
+                                font-bold text-sm
+                            ">
+                                {vehicles.length} خودرو
+                            </span>
+
+                        </div>
+
+                        <div className="p-5">
+
+                            {vehicles.length === 0 ? (
+
+                                <div className="
+                                    py-12 text-center text-gray-500
+                                ">
+
+                                    <Car
+                                        size={40}
+                                        className="mx-auto mb-3 opacity-40"
+                                    />
+
+                                    <p className="font-bold">
+                                        هنوز خودرویی ثبت نشده است
+                                    </p>
+
+                                </div>
+
+                            ) : (
+
+                                <div className="overflow-x-auto">
+
+                                    <table className="
+                                        w-full text-sm text-right
+                                    ">
+
+                                        <thead className="bg-gray-50">
+
+                                            <tr>
+                                                <th className="p-3">ردیف</th>
+                                                <th className="p-3">نوع خودرو</th>
+                                                <th className="p-3">پلاک</th>
+                                                <th className="p-3">مدل</th>
+                                                <th className="p-3">رنگ</th>
+                                                <th className="p-3">شناسه گروه</th>
+                                            </tr>
+
+                                        </thead>
+
+                                        <tbody>
+
+                                            {vehicles.map((vehicle, index) => (
+
+                                                <tr
+                                                    key={
+                                                        vehicle.id ??
+                                                        `vehicle-${index}`
+                                                    }
+                                                    className="border-b hover:bg-gray-50"
+                                                >
+
+                                                    <td className="p-3">
+                                                        {index + 1}
+                                                    </td>
+
+                                                    <td className="p-3 font-bold">
+                                                        {vehicle.car_type || vehicle.type || "-"}
+                                                    </td>
+
+                                                    <td className="p-3">
+                                                        {vehicle.plate || "-"}
+                                                    </td>
+
+                                                    <td className="p-3">
+                                                        {vehicle.model || "-"}
+                                                    </td>
+
+                                                    <td className="p-3">
+                                                        {vehicle.color || "-"}
+                                                    </td>
+
+                                                    <td className="p-3 text-xs">
+                                                        {vehicle.group_uuid || "-"}
+                                                    </td>
+
+                                                </tr>
+
+                                            ))}
+
+                                        </tbody>
+
+                                    </table>
+
+                                </div>
+
+                            )}
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                {/* EQUIPMENT SESSION LIST */}
+
+                <div className="w-full mt-8 mb-10">
+
+                    <div className="
+                        bg-white rounded-3xl
+                        shadow-lg overflow-hidden
+                    ">
+
+                        <div className="
+                            p-6 border-b border-gray-100
+                            flex items-center justify-between
+                        ">
+
+                            <div>
+
+                                <h2 className="
+                                    text-xl font-bold
+                                    text-orange-700
+                                ">
+                                    تجهیزات ثبت‌شده
+                                </h2>
+
+                                <p className="
+                                    text-gray-500 text-sm mt-1
+                                ">
+                                    اطلاعات تجهیزات ثبت‌شده در نشست فعلی
+                                </p>
+
+                            </div>
+
+                            <span className="
+                                px-4 py-2 rounded-xl
+                                bg-orange-50 text-orange-700
+                                font-bold text-sm
+                            ">
+                                {equipments.length} تجهیز
+                            </span>
+
+                        </div>
+
+                        <div className="p-5">
+
+                            {equipments.length === 0 ? (
+
+                                <div className="
+                                    py-12 text-center text-gray-500
+                                ">
+
+                                    <Settings
+                                        size={40}
+                                        className="mx-auto mb-3 opacity-40"
+                                    />
+
+                                    <p className="font-bold">
+                                        هنوز تجهیزی ثبت نشده است
+                                    </p>
+
+                                </div>
+
+                            ) : (
+
+                                <div className="overflow-x-auto">
+
+                                    <table className="
+                                        w-full text-sm text-right
+                                    ">
+
+                                        <thead className="bg-gray-50">
+
+                                            <tr>
+                                                <th className="p-3">ردیف</th>
+                                                <th className="p-3">عنوان تجهیز</th>
+                                                <th className="p-3">تعداد</th>
+                                                <th className="p-3">توضیحات</th>
+                                                <th className="p-3">گروه</th>
+                                            </tr>
+
+                                        </thead>
+
+                                        <tbody>
+
+                                            {equipments.map((equipment, index) => (
+
+                                                <tr
+                                                    key={
+                                                        equipment.id ??
+                                                        `equipment-${index}`
+                                                    }
+                                                    className="border-b hover:bg-gray-50"
+                                                >
+
+                                                    <td className="p-3">
+                                                        {index + 1}
+                                                    </td>
+
+                                                    <td className="p-3 font-bold">
+                                                        {equipment.title || equipment.name || "-"}
+                                                    </td>
+
+                                                    <td className="p-3">
+                                                        {equipment.quantity || 0}
+                                                    </td>
+
+                                                    <td className="p-3">
+                                                        {equipment.description || "-"}
+                                                    </td>
+
+                                                    <td className="p-3 text-xs">
+                                                        {equipment.group_uuid || "-"}
+                                                    </td>
+
+                                                </tr>
+
+                                            ))}
+
+                                        </tbody>
+
+                                    </table>
+
+                                </div>
+
+                            )}
+
+                        </div>
+
+                    </div>
+
+                </div>
+
             </main>
 
 
-            {/* PERSON MODAL */}
+            {/* =====================================================
+                PERSON MODAL
+            ===================================================== */}
 
             {modal === "person" && (
 
@@ -1462,7 +1566,9 @@ const finishEquipment = async (data, group) => {
             )}
 
 
-            {/* VEHICLE MODAL */}
+            {/* =====================================================
+                VEHICLE MODAL
+            ===================================================== */}
 
             {modal === "vehicle" && (
 
@@ -1483,27 +1589,28 @@ const finishEquipment = async (data, group) => {
             )}
 
 
-            {/* EQUIPMENT MODAL */}
+            {/* =====================================================
+                EQUIPMENT MODAL
+            ===================================================== */}
 
-          {/* EQUIPMENT MODAL */}
+            {modal === "equipment" && (
 
-{modal === "equipment" && (
+                <Modal
+                    title="ثبت تجهیزات"
+                    onClose={closeModal}
+                >
 
-    <Modal
-        title="ثبت تجهیزات"
-        onClose={closeModal}
-    >
+                    <EquipmentForm
+                        onFinish={finishEquipment}
+                        onSearchGroup={handleSearchGroup}
+                        groupUuid={selectedGroup?.group_uuid || ""}
+                        groupMembers={selectedGroup?.persons || []}
+                    />
 
-        <EquipmentForm
-            onFinish={finishEquipment}
-            onSearchGroup={handleSearchGroup}
-            groupUuid={selectedGroup?.group_uuid || ""}
-            groupMembers={selectedGroup?.persons || []}
-        />
+                </Modal>
 
-    </Modal>
+            )}
 
-)}
         </div>
 
     );

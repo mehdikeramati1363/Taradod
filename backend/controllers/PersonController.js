@@ -130,14 +130,13 @@ async function getGroupEquipments(groupUuid, transaction = null) {
 
 
 // =====================================================
-// تشخیص ساختار مدل در زمان اجرا
+// گزارش ساختار مدل
 // =====================================================
 
 function logPersonModel() {
-    console.log('========== PERSON MODEL ==========');
+    console.log('\n========== PERSON MODEL ==========');
 
     console.log('MODEL:', Person.name);
-
     console.log('TABLE:', Person.getTableName());
 
     console.log('REQUEST_ID:', {
@@ -147,10 +146,16 @@ function logPersonModel() {
 
     console.log('GROUP_UUID:', {
         exists: !!Person.rawAttributes.group_uuid,
-        allowNull: Person.rawAttributes.group_uuid?.allowNull
+        allowNull: Person.rawAttributes.group_uuid?.allowNull,
+        unique: Person.rawAttributes.group_uuid?.unique
     });
 
-    console.log('==================================');
+    console.log('NATIONAL_CODE:', {
+        exists: !!Person.rawAttributes.national_code,
+        unique: Person.rawAttributes.national_code?.unique
+    });
+
+    console.log('==================================\n');
 }
 
 logPersonModel();
@@ -262,16 +267,20 @@ exports.index = async (req, res) => {
 // POST /api/persons
 //
 // بدون request_id
-// ایجاد خودکار group_uuid
+// تولید خودکار group_uuid
 // اولین شخص = سرگروه
 // =====================================================
 
 exports.store = async (req, res) => {
+
     let transaction = null;
     let uploadedFiles = [];
     let committed = false;
 
+    let currentOperation = 'INITIALIZATION';
+
     try {
+
         console.log('\n========== STORE PERSON REQUEST ==========');
 
         console.log(
@@ -281,6 +290,7 @@ exports.store = async (req, res) => {
 
         console.log('PERSON MODEL:', {
             name: Person.name,
+            table: Person.getTableName(),
             requestIdAllowNull:
                 Person.rawAttributes.request_id?.allowNull,
             groupUuidAllowNull:
@@ -291,6 +301,8 @@ exports.store = async (req, res) => {
         // 1. دریافت فایل‌ها
         // ---------------------------------------------
 
+        currentOperation = 'READ UPLOADED FILES';
+
         uploadedFiles = getUploadedFiles(req);
 
         console.log('BODY:', req.body);
@@ -299,6 +311,8 @@ exports.store = async (req, res) => {
         // ---------------------------------------------
         // 2. دریافت اطلاعات اشخاص
         // ---------------------------------------------
+
+        currentOperation = 'PARSE PERSON DATA';
 
         const personsData = parseJson(
             req.body.persons,
@@ -319,6 +333,8 @@ exports.store = async (req, res) => {
         // 3. دریافت تجهیزات
         // ---------------------------------------------
 
+        currentOperation = 'PARSE EQUIPMENT DATA';
+
         const equipments = parseJson(
             req.body.equipment,
             [],
@@ -335,7 +351,10 @@ exports.store = async (req, res) => {
         // 4. اعتبارسنجی اشخاص
         // ---------------------------------------------
 
+        currentOperation = 'VALIDATE PERSON DATA';
+
         for (let i = 0; i < personsData.length; i++) {
+
             const person = personsData[i];
 
             if (
@@ -371,7 +390,10 @@ exports.store = async (req, res) => {
         // 5. اعتبارسنجی تجهیزات
         // ---------------------------------------------
 
+        currentOperation = 'VALIDATE EQUIPMENT DATA';
+
         for (let i = 0; i < equipments.length; i++) {
+
             const item = equipments[i];
 
             if (
@@ -402,6 +424,8 @@ exports.store = async (req, res) => {
         // 6. اعتبارسنجی فایل‌ها
         // ---------------------------------------------
 
+        currentOperation = 'VALIDATE UPLOADED FILES';
+
         const allowedFields = new Set([
             'personal_photo',
             'national_front',
@@ -414,6 +438,7 @@ exports.store = async (req, res) => {
         ]);
 
         for (const file of uploadedFiles) {
+
             if (!file.path) {
                 throw createError(
                     `مسیر فایل ${file.originalname || ''} مشخص نیست.`
@@ -445,13 +470,19 @@ exports.store = async (req, res) => {
         // 7. تولید شناسه گروه
         // ---------------------------------------------
 
+        currentOperation = 'GENERATE GROUP UUID';
+
         const groupUuid = randomUUID();
 
         console.log('GROUP UUID:', groupUuid);
+        console.log('PERSON COUNT:', personsData.length);
+        console.log('EQUIPMENT COUNT:', equipments.length);
 
         // ---------------------------------------------
         // 8. شروع تراکنش
         // ---------------------------------------------
+
+        currentOperation = 'START TRANSACTION';
 
         transaction = await sequelize.transaction();
 
@@ -459,12 +490,16 @@ exports.store = async (req, res) => {
         // 9. ثبت اشخاص
         // ---------------------------------------------
 
+        currentOperation = 'CREATE PERSONS';
+
         const savedPersons = [];
 
         for (let i = 0; i < personsData.length; i++) {
+
             const data = personsData[i];
 
             const personPayload = {
+
                 group_uuid: groupUuid,
 
                 is_leader: i === 0,
@@ -495,14 +530,15 @@ exports.store = async (req, res) => {
                 photo: data.photo || null
             };
 
-            // request_id عمداً ارسال نمی‌شود.
-            // مدل Person باید request_id را nullable تعریف کند.
-
             console.log(
-                'CREATING PERSON:',
-                i + 1,
-                personPayload.firstname,
-                personPayload.lastname
+                `CREATING PERSON ${i + 1}/${personsData.length}:`,
+                {
+                    firstname: personPayload.firstname,
+                    lastname: personPayload.lastname,
+                    national_code: personPayload.national_code,
+                    group_uuid: groupUuid,
+                    is_leader: personPayload.is_leader
+                }
             );
 
             const person = await Person.create(
@@ -528,15 +564,23 @@ exports.store = async (req, res) => {
         // 10. ثبت تجهیزات گروه
         // ---------------------------------------------
 
+        currentOperation = 'CREATE EQUIPMENTS';
+
         let savedEquipments = [];
 
         if (equipments.length > 0) {
+
             const equipmentRecords = equipments.map(item => ({
                 group_uuid: groupUuid,
                 title: item.title.trim(),
                 quantity: Number(item.quantity ?? 1),
                 description: item.description || null
             }));
+
+            console.log(
+                'CREATING EQUIPMENTS:',
+                equipmentRecords
+            );
 
             savedEquipments = await Equipment.bulkCreate(
                 equipmentRecords,
@@ -545,27 +589,42 @@ exports.store = async (req, res) => {
                     validate: true
                 }
             );
+
+            console.log(
+                'EQUIPMENTS SAVED:',
+                savedEquipments.length
+            );
         }
 
         // ---------------------------------------------
         // 11. اتصال فایل‌ها به اشخاص
         // ---------------------------------------------
 
+        currentOperation = 'CREATE DOCUMENTS';
+
         const savedDocuments = [];
 
         for (const file of uploadedFiles) {
+
             const fileInfo = getPersonIndexFromFile(file);
 
             const person = savedPersons[fileInfo.index];
 
+            const documentPayload = {
+                person_id: person.id,
+                file_name: file.originalname,
+                file_path: getStoredFilePath(file),
+                file_type: file.mimetype,
+                file_size: file.size
+            };
+
+            console.log(
+                'CREATING DOCUMENT:',
+                documentPayload
+            );
+
             const document = await Document.create(
-                {
-                    person_id: person.id,
-                    file_name: file.originalname,
-                    file_path: getStoredFilePath(file),
-                    file_type: file.mimetype,
-                    file_size: file.size
-                },
+                documentPayload,
                 {
                     transaction
                 }
@@ -587,6 +646,8 @@ exports.store = async (req, res) => {
         // 12. ثبت نهایی تراکنش
         // ---------------------------------------------
 
+        currentOperation = 'COMMIT TRANSACTION';
+
         await transaction.commit();
 
         transaction = null;
@@ -602,6 +663,7 @@ exports.store = async (req, res) => {
         // ---------------------------------------------
 
         return res.status(201).json({
+
             success: true,
 
             message: 'گروه پرسنلی با موفقیت ثبت شد.',
@@ -632,32 +694,66 @@ exports.store = async (req, res) => {
         });
 
     } catch (error) {
+
         console.error('\n========== PERSON STORE ERROR ==========');
+
+        console.error('FAILED OPERATION:', currentOperation);
 
         console.error('ERROR NAME:', error.name);
         console.error('ERROR MESSAGE:', error.message);
 
-        if (error.errors) {
-            console.error(
-                'VALIDATION ERRORS:',
-                error.errors.map(item => ({
-                    message: item.message,
-                    path: item.path,
-                    value: item.value,
-                    validatorKey: item.validatorKey
-                }))
-            );
-        }
+        console.error('ERROR FIELDS:', error.fields || null);
+
+        console.error(
+            'VALIDATION ERRORS:',
+            error.errors?.map(item => ({
+                message: item.message,
+                path: item.path,
+                value: item.value,
+                type: item.type,
+                validatorKey: item.validatorKey
+            })) || []
+        );
+
+        console.error(
+            'MYSQL ERROR:',
+            error.original?.sqlMessage || null
+        );
+
+        console.error(
+            'MYSQL CODE:',
+            error.original?.code || null
+        );
+
+        console.error(
+            'MYSQL ERRNO:',
+            error.original?.errno || null
+        );
+
+        console.error(
+            'MYSQL SQL STATE:',
+            error.original?.sqlState || null
+        );
 
         console.error('SQL:', error.sql || null);
+
         console.error('STACK:', error.stack);
 
         console.error('=========================================');
 
+        // ---------------------------------------------
+        // Rollback
+        // ---------------------------------------------
+
         if (transaction && !transaction.finished) {
+
             try {
                 await transaction.rollback();
+
+                console.log('TRANSACTION ROLLED BACK');
+
             } catch (rollbackError) {
+
                 console.error(
                     'ROLLBACK ERROR:',
                     rollbackError.message
@@ -667,14 +763,22 @@ exports.store = async (req, res) => {
             transaction = null;
         }
 
-        // فقط در صورت شکست تراکنش فایل‌ها حذف شوند.
+        // ---------------------------------------------
+        // حذف فایل‌ها در صورت شکست
+        // ---------------------------------------------
+
         if (!committed) {
             await removeUploadedFiles(uploadedFiles);
         }
 
+        // ---------------------------------------------
+        // پاسخ خطا
+        // ---------------------------------------------
+
         const statusCode = error.statusCode || 500;
 
         return res.status(statusCode).json({
+
             success: false,
 
             message: statusCode === 400
@@ -685,13 +789,29 @@ exports.store = async (req, res) => {
 
             name: error.name,
 
+            failedOperation: currentOperation,
+
+            fields: error.fields || null,
+
+            details: error.errors?.map(item => ({
+                field: item.path,
+                value: item.value,
+                message: item.message
+            })) || [],
+
+            mysqlError:
+                error.original?.sqlMessage || null,
+
             ...(process.env.NODE_ENV === 'development'
                 ? { stack: error.stack }
                 : {})
         });
 
     } finally {
-        console.log('========== END PERSON STORE ==========\n');
+
+        console.log(
+            '========== END PERSON STORE ==========\n'
+        );
     }
 };
 
@@ -702,7 +822,9 @@ exports.store = async (req, res) => {
 // =====================================================
 
 exports.update = async (req, res) => {
+
     try {
+
         const person = await Person.findByPk(req.params.id);
 
         if (!person) {
@@ -781,12 +903,15 @@ exports.update = async (req, res) => {
         });
 
     } catch (error) {
+
         console.error('PERSON UPDATE ERROR:', error);
 
         return res.status(500).json({
             success: false,
             message: 'ویرایش اطلاعات شخص ناموفق بود.',
-            error: error.message
+            error: error.message,
+            name: error.name,
+            fields: error.fields || null
         });
     }
 };
@@ -798,10 +923,12 @@ exports.update = async (req, res) => {
 // =====================================================
 
 exports.destroy = async (req, res) => {
+
     let transaction = null;
     let personFiles = [];
 
     try {
+
         transaction = await sequelize.transaction();
 
         const person = await Person.findByPk(
@@ -812,6 +939,7 @@ exports.destroy = async (req, res) => {
         );
 
         if (!person) {
+
             await transaction.rollback();
             transaction = null;
 
@@ -855,6 +983,7 @@ exports.destroy = async (req, res) => {
         );
 
         for (const storedPath of personFiles) {
+
             const absolutePath = path.resolve(
                 process.cwd(),
                 storedPath
@@ -866,6 +995,7 @@ exports.destroy = async (req, res) => {
                     uploadRoot + path.sep
                 )
             ) {
+
                 console.error(
                     'INVALID FILE PATH:',
                     storedPath
@@ -875,8 +1005,11 @@ exports.destroy = async (req, res) => {
             }
 
             try {
+
                 await fs.promises.unlink(absolutePath);
+
             } catch (fileError) {
+
                 if (fileError.code !== 'ENOENT') {
                     console.error(
                         'FILE DELETE ERROR:',
@@ -888,13 +1021,17 @@ exports.destroy = async (req, res) => {
         }
 
         return res.status(200).json({
+
             success: true,
+
             message:
                 'شخص و مدارک اختصاصی او حذف شدند. خودروها و تجهیزات گروه حفظ شدند.'
         });
 
     } catch (error) {
+
         if (transaction && !transaction.finished) {
+
             try {
                 await transaction.rollback();
             } catch (rollbackError) {
