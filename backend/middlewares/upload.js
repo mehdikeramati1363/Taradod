@@ -1,37 +1,4 @@
 
-// const multer = require("multer");
-// const path = require("path");
-// const fs = require("fs");
-// const { randomUUID } = require("crypto");
-
-// const uploadDir = path.join(
-//     process.cwd(),
-//     "uploads",
-//     "personnel"
-// );
-
-// fs.mkdirSync(uploadDir, { recursive: true });
-
-// const storage = multer.diskStorage({
-//     destination: (req, file, cb) => {
-//         cb(null, uploadDir);
-//     },
-
-//     filename: (req, file, cb) => {
-//         const ext = path.extname(file.originalname).toLowerCase();
-//         cb(null, randomUUID() + ext);
-//     }
-// });
-
-// const upload = multer({
-//     storage,
-//     limits: {
-//         fileSize: 10 * 1024 * 1024,
-//         files: 21
-//     }
-// });
-
-// module.exports = upload;
 
 const multer = require("multer");
 const path = require("path");

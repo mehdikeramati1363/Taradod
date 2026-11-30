@@ -48,7 +48,39 @@ export default function Home() {
     // 2. FETCH PERSONS
     // GET /api/persons
     // =====================================================
+//********************* */
 
+const fetchEquipments = useCallback(async () => {
+    try {
+        const response = await api.get("/equipments");
+
+        console.log(
+            "EQUIPMENTS API RESPONSE:",
+            response.data
+        );
+
+        const receivedEquipments =
+            Array.isArray(response.data?.data)
+                ? response.data.data
+                : Array.isArray(response.data)
+                    ? response.data
+                    : [];
+
+        setEquipments(receivedEquipments);
+
+        return true;
+
+    } catch (error) {
+        console.error(
+            "FETCH EQUIPMENTS ERROR:",
+            error.response?.data || error
+        );
+
+        return false;
+    }
+}, []);
+
+//******************* */
     const fetchPersons = useCallback(async () => {
 
         setLoading(true);
@@ -294,6 +326,7 @@ console.log(
 
         fetchPersons();
         fetchVehicles();
+         fetchEquipments();
 
     }, [fetchPersons, fetchVehicles]);
 
@@ -717,18 +750,138 @@ const finishVehicle = async (vehiclesData, groupFromForm) => {
     // 8. FINISH EQUIPMENT FORM
     // =====================================================
 
-    const finishEquipment = async (data) => {
 
-        console.log(
-            "EQUIPMENT FORM SUBMITTED:",
-            data
+
+// =====================================================
+// 8. FINISH EQUIPMENT FORM
+// POST /api/equipments
+// ثبت تجهیزات همراه تصاویر
+// =====================================================
+
+const finishEquipment = async (data, group) => {
+    try {
+        // 1. بررسی گروه
+        const selected = group || selectedGroup;
+
+        if (!selected?.group_uuid) {
+            throw new Error("گروه پرسنلی انتخاب نشده است.");
+        }
+
+        if (!Array.isArray(data) || data.length === 0) {
+            throw new Error("حداقل یک تجهیز باید ثبت شود.");
+        }
+
+        // 2. ایجاد FormData
+        const formData = new FormData();
+
+        formData.append("group_uuid", selected.group_uuid);
+
+        // 3. آماده‌سازی تجهیزات و اتصال هر عکس به رکورد خودش
+        let photoIndex = 0;
+
+        const equipmentPayload = data.map((item, index) => {
+            const title = String(
+                item.title || item.name || ""
+            ).trim();
+
+            const quantity = Number(item.quantity);
+
+            if (!title) {
+                throw new Error(
+                    `عنوان تجهیز شماره ${index + 1} الزامی است.`
+                );
+            }
+
+            if (!Number.isInteger(quantity) || quantity < 1) {
+                throw new Error(
+                    `تعداد تجهیز شماره ${index + 1} معتبر نیست.`
+                );
+            }
+
+            let currentPhotoIndex = null;
+
+            if (item.photo instanceof File) {
+                currentPhotoIndex = photoIndex++;
+
+                formData.append("photos", item.photo);
+            }
+
+            return {
+                title,
+                quantity,
+                description: item.description || null,
+                applicant_id: item.applicant_id || null,
+                person_id: item.person_id || null,
+                photoIndex: currentPhotoIndex
+            };
+        });
+
+        // 4. افزودن اطلاعات تجهیزات
+        formData.append(
+            "equipments",
+            JSON.stringify(equipmentPayload)
         );
 
-        // اتصال API ثبت تجهیزات در این قسمت انجام می‌شود.
+        // 5. نمایش اطلاعات ارسالی در Console
+        console.log("EQUIPMENT GROUP UUID:", selected.group_uuid);
 
+        console.log("EQUIPMENT PAYLOAD:", equipmentPayload);
+
+        console.log(
+            "EQUIPMENT FORMDATA:",
+            Array.from(formData.entries()).map(([key, value]) => ({
+                key,
+                value: value instanceof File
+                    ? value.name
+                    : value
+            }))
+        );
+
+        // 6. ارسال به Backend
+        const response = await api.post(
+            "/equipments",
+            formData
+        );
+
+        console.log("EQUIPMENT STORE RESPONSE:", response.data);
+
+        if (!response.data?.success) {
+            throw new Error(
+                response.data?.message || "ثبت تجهیزات ناموفق بود."
+            );
+        }
+
+        // 7. دریافت مجدد تجهیزات از دیتابیس
+        await fetchEquipments();
+
+        // 8. بستن فرم
         setModal(null);
 
-    };
+        setSelectedGroup(null);
+
+        alert("تجهیزات و تصاویر با موفقیت ثبت شدند.");
+
+        return response.data;
+
+    } catch (error) {
+        console.error("========== SAVE EQUIPMENT ERROR ==========");
+
+        console.error("ERROR MESSAGE:", error.message);
+        console.error("HTTP STATUS:", error.response?.status);
+        console.error("API RESPONSE:", error.response?.data);
+        console.error("REQUEST URL:", error.config?.url);
+
+        console.error("===========================================");
+
+        alert(
+            error.response?.data?.message ||
+            error.message ||
+            "خطا در ثبت تجهیزات"
+        );
+
+        throw error;
+    }
+};
 
 
     // =====================================================
@@ -751,26 +904,21 @@ const finishVehicle = async (vehiclesData, groupFromForm) => {
     // 10. OPEN MODAL
     // =====================================================
 
-    const openModal = (type) => {
+  const openModal = (type) => {
 
-        setSelectedPerson(null);
+    setSelectedPerson(null);
 
-        if (type === "person") {
+    if (
+        type === "person" ||
+        type === "vehicle" ||
+        type === "equipment"
+    ) {
+        setSelectedGroup(null);
+    }
 
-            setSelectedGroup(null);
+    setModal(type);
 
-        }
-
-        if (type === "vehicle") {
-
-            setSelectedGroup(null);
-
-        }
-
-        setModal(type);
-
-    };
-
+};
 
     // =====================================================
     // 11. CLOSE MODAL
@@ -869,6 +1017,7 @@ const finishVehicle = async (vehiclesData, groupFromForm) => {
 
                                 await fetchPersons();
                                 await fetchVehicles();
+                                 await fetchEquipments();
 
                             }}
                             disabled={loading}
@@ -1336,21 +1485,25 @@ const finishVehicle = async (vehiclesData, groupFromForm) => {
 
             {/* EQUIPMENT MODAL */}
 
-            {modal === "equipment" && (
+          {/* EQUIPMENT MODAL */}
 
-                <Modal
-                    title="ثبت تجهیزات"
-                    onClose={closeModal}
-                >
+{modal === "equipment" && (
 
-                    <EquipmentForm
-                        onFinish={finishEquipment}
-                    />
+    <Modal
+        title="ثبت تجهیزات"
+        onClose={closeModal}
+    >
 
-                </Modal>
+        <EquipmentForm
+            onFinish={finishEquipment}
+            onSearchGroup={handleSearchGroup}
+            groupUuid={selectedGroup?.group_uuid || ""}
+            groupMembers={selectedGroup?.persons || []}
+        />
 
-            )}
+    </Modal>
 
+)}
         </div>
 
     );

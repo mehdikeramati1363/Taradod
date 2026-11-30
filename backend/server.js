@@ -3,13 +3,25 @@
 
 /*
 |--------------------------------------------------------------------------
-| 1. دریافت کتابخانه‌ها و ماژول‌های اصلی
+| AIRPORT ACCESS CONTROL SYSTEM
+|--------------------------------------------------------------------------
+| Application : Airport Access Control System
+| Backend     : Node.js + Express
+| Database    : MySQL + Sequelize
+| Version     : 1.0
+|--------------------------------------------------------------------------
+*/
+
+
+/*
+|--------------------------------------------------------------------------
+| SECTION 1: IMPORT LIBRARIES
 |--------------------------------------------------------------------------
 |
 | express : ایجاد سرور و مدیریت درخواست‌های HTTP
 | cors    : اجازه ارتباط Frontend با Backend
 | path    : مدیریت مسیر فایل‌ها و پوشه‌ها
-| fs      : ایجاد، بررسی و مدیریت فایل‌ها و پوشه‌ها
+| fs      : مدیریت فایل‌ها و پوشه‌های سیستم
 |
 */
 
@@ -18,102 +30,139 @@ const cors = require("cors");
 const path = require("path");
 const fs = require("fs");
 
-// اتصال به تنظیمات دیتابیس MySQL از طریق Sequelize
 const sequelize = require("./config/database");
 
-// ایجاد نمونه اصلی برنامه Express
+
+/*
+|--------------------------------------------------------------------------
+| SECTION 2: CREATE EXPRESS APPLICATION
+|--------------------------------------------------------------------------
+|
+| app نمونه اصلی برنامه Express است.
+|
+| تمام Middlewareها و Routeها به این شیء متصل می‌شوند.
+|
+*/
+
 const app = express();
 
 
 /*
 |--------------------------------------------------------------------------
-| 2. تنظیمات اصلی سرور
+| SECTION 3: SERVER CONFIGURATION
 |--------------------------------------------------------------------------
-|
-| PORT : شماره پورتی که سرور روی آن اجرا می‌شود
-| HOST : امکان دسترسی سرور از سایر سیستم‌های شبکه
-|
-| __dirname : مسیر پوشه‌ای که server.js در آن قرار دارد
-|
 */
 
-const PORT = process.env.PORT || 3000;
-const HOST = "0.0.0.0";
+const PORT = Number(process.env.PORT) || 3000;
 
-// مسیر اصلی Backend
+const HOST = process.env.HOST || "0.0.0.0";
+
 const SERVER_DIR = __dirname;
 
-// مسیر پوشه نگهداری فایل‌های آپلودشده
 const UPLOAD_DIR = path.join(SERVER_DIR, "uploads");
 
 
 /*
 |--------------------------------------------------------------------------
-| 3. ایجاد پوشه اصلی آپلود
+| SECTION 4: CREATE UPLOAD DIRECTORIES
 |--------------------------------------------------------------------------
 |
-| اگر پوشه uploads وجود نداشته باشد، ایجاد می‌شود.
+| پوشه‌های مورد نیاز برای ذخیره فایل‌ها ایجاد می‌شوند.
 |
-| ساختار مورد انتظار:
-|
-| backend/
-|   uploads/
-|     personnel/
-|     vehicles/
-|
-| پوشه‌های personnel و vehicles توسط Middleware آپلود
-| نیز در صورت عدم وجود ایجاد خواهند شد.
+| personnel  : تصاویر و مدارک پرسنل
+| vehicles   : تصاویر خودروها
+| equipments : تصاویر تجهیزات
 |
 */
 
-if (!fs.existsSync(UPLOAD_DIR)) {
+const uploadDirectories = [
+    UPLOAD_DIR,
+    path.join(UPLOAD_DIR, "personnel"),
+    path.join(UPLOAD_DIR, "vehicles"),
+    path.join(UPLOAD_DIR, "equipments")
+];
 
-    fs.mkdirSync(UPLOAD_DIR, {
-        recursive: true
-    });
+for (const directory of uploadDirectories) {
+
+    if (!fs.existsSync(directory)) {
+
+        fs.mkdirSync(directory, {
+            recursive: true
+        });
+
+        console.log(
+            "[UPLOAD] DIRECTORY CREATED:",
+            directory
+        );
+
+    }
 
 }
-
-// نمایش اطلاعات مسیرها در ترمینال
-console.log("=====================================");
-console.log("SERVER DIRECTORY:", SERVER_DIR);
-console.log("UPLOAD DIRECTORY:", UPLOAD_DIR);
-console.log("UPLOAD EXISTS:", fs.existsSync(UPLOAD_DIR));
-console.log("=====================================");
 
 
 /*
 |--------------------------------------------------------------------------
-| 4. Middleware های عمومی
+| SECTION 5: SERVER INFORMATION
+|--------------------------------------------------------------------------
+*/
+
+console.log("\n========================================");
+
+console.log("AIRPORT ACCESS CONTROL SYSTEM");
+
+console.log("SERVER DIRECTORY:", SERVER_DIR);
+
+console.log("UPLOAD DIRECTORY:", UPLOAD_DIR);
+
+console.log("UPLOAD EXISTS:", fs.existsSync(UPLOAD_DIR));
+
+console.log("PORT:", PORT);
+
+console.log("HOST:", HOST);
+
+console.log("========================================\n");
+
+
+/*
+|--------------------------------------------------------------------------
+| SECTION 6: GLOBAL MIDDLEWARE
 |--------------------------------------------------------------------------
 |
-| Middleware ها قبل از رسیدن درخواست به Route اجرا می‌شوند.
+| Middlewareها قبل از رسیدن درخواست به Route اجرا می‌شوند.
 |
 */
 
 
 // --------------------------------------
-// 4-1. فعال‌سازی CORS
+// 6-1. CORS
 // --------------------------------------
 
 // اجازه ارتباط Frontend با Backend
+
 app.use(cors());
 
 
 // --------------------------------------
-// 4-2. ثبت درخواست‌های ورودی
+// 6-2. REQUEST LOGGER
 // --------------------------------------
 
-// ثبت متد، آدرس و زمان هر درخواست در ترمینال
-// برای بررسی خطاها و عیب‌یابی API
+// ثبت تمام درخواست‌های ورودی
 
 app.use((req, res, next) => {
 
+    const startTime = Date.now();
+
     console.log(
-        `[${new Date().toISOString()}]`,
-        req.method,
-        req.originalUrl
+        `[REQUEST] ${new Date().toISOString()} | ${req.method} | ${req.originalUrl}`
     );
+
+    res.on("finish", () => {
+
+        console.log(
+            `[RESPONSE] ${req.method} ${req.originalUrl} | STATUS: ${res.statusCode} | TIME: ${Date.now() - startTime}ms`
+        );
+
+    });
 
     next();
 
@@ -121,11 +170,10 @@ app.use((req, res, next) => {
 
 
 // --------------------------------------
-// 4-3. پردازش درخواست‌های JSON
+// 6-3. JSON PARSER
 // --------------------------------------
 
-// برای دریافت اطلاعات متنی و ساختاریافته
-// مانند اطلاعات اشخاص، گروه‌ها و خودروها
+// پردازش اطلاعات JSON ارسالی از Frontend
 
 app.use(express.json({
     limit: "20mb"
@@ -133,11 +181,10 @@ app.use(express.json({
 
 
 // --------------------------------------
-// 4-4. پردازش داده‌های URL Encoded
+// 6-4. URL ENCODED PARSER
 // --------------------------------------
 
-// برای دریافت داده‌هایی که با فرمت
-// application/x-www-form-urlencoded ارسال می‌شوند.
+// پردازش اطلاعات فرم‌های URL Encoded
 
 app.use(express.urlencoded({
     extended: true,
@@ -146,34 +193,10 @@ app.use(express.urlencoded({
 
 
 // --------------------------------------
-// نکته مهم درباره فایل‌های FormData
+// 6-5. STATIC FILES
 // --------------------------------------
-//
-// درخواست‌های multipart/form-data توسط express.json
-// یا express.urlencoded پردازش نمی‌شوند.
-//
-// این درخواست‌ها در Route مربوطه با استفاده از
-// Middleware مربوط به Multer پردازش خواهند شد.
-//
-// مثال:
-// upload.any()
 
-
-/*
-|--------------------------------------------------------------------------
-| 5. ارائه فایل‌های آپلودشده به Frontend
-|--------------------------------------------------------------------------
-|
-| این قسمت باعث می‌شود تصاویر ذخیره‌شده در پوشه uploads
-| از طریق آدرس HTTP قابل مشاهده باشند.
-|
-| مثال تصویر شخص:
-| /uploads/personnel/person.jpg
-|
-| مثال تصویر خودرو:
-| /uploads/vehicles/car.jpg
-|
-*/
+// دسترسی Frontend به تصاویر و فایل‌های آپلودشده
 
 app.use(
     "/uploads",
@@ -183,123 +206,174 @@ app.use(
 
 /*
 |--------------------------------------------------------------------------
-| 6. وارد کردن Route های سامانه
+| SECTION 7: LOAD ROUTES
 |--------------------------------------------------------------------------
 |
+| در این قسمت فایل‌های Route وارد برنامه می‌شوند.
+|
 | هر بخش سامانه Route مستقل دارد.
-| وظیفه Route دریافت درخواست و هدایت آن به Controller است.
 |
 */
 
 
 // --------------------------------------
-// 6-1. مدیریت گروه‌های پرسنلی
+// 7-1. GROUP ROUTES
 // --------------------------------------
 
-// ثبت گروه، جستجوی گروه و دریافت اطلاعات گروه
 const groupRoutes = require("./routes/groupRoutes");
 
 
 // --------------------------------------
-// 6-2. مدیریت اشخاص
+// 7-2. PERSON ROUTES
 // --------------------------------------
 
-// ثبت، مشاهده، ویرایش و حذف اطلاعات اشخاص
 const personRoutes = require("./routes/persons");
 
 
 // --------------------------------------
-// 6-3. مدیریت درخواست‌ها
+// 7-3. APPLICANT ROUTES
 // --------------------------------------
 
-// مدیریت درخواست‌های ثبت اطلاعات و متقاضیان
 const applicantRoutes = require("./routes/applicant");
 
 
 // --------------------------------------
-// 6-4. مدیریت خودروها
+// 7-4. VEHICLE ROUTES
 // --------------------------------------
 
-// ثبت مستقل خودرو، دریافت خودروهای گروه، ویرایش و حذف
 const vehicleRoutes = require("./routes/vehicle");
 
 
 // --------------------------------------
-// 6-5. مدیریت مجوزها
+// 7-5. EQUIPMENT ROUTES
 // --------------------------------------
 
-// مدیریت مجوزهای تردد و دسترسی
+const equipmentRoutes = require("./routes/equipmentRoutes");
+
+
+// --------------------------------------
+// 7-6. PERMISSION ROUTES
+// --------------------------------------
+
 const permissionRoutes = require("./routes/permission");
 
 
 // --------------------------------------
-// 6-6. احراز هویت
+// 7-7. AUTH ROUTES
 // --------------------------------------
 
-// ورود کاربران و مدیریت دسترسی به سامانه
 const authRoutes = require("./routes/auth");
 
 
 /*
 |--------------------------------------------------------------------------
-| 7. بررسی اولیه Route گروه‌ها
+| SECTION 8: VALIDATE ROUTERS
 |--------------------------------------------------------------------------
 |
-| این قسمت صرفاً برای عیب‌یابی است.
-|
-| مسیرهای تعریف‌شده در groupRoutes را در ترمینال نمایش می‌دهد
-| و بررسی می‌کند متد search در GroupController وجود داشته باشد.
-|
-| پس از اطمینان از صحت Route ها می‌توان این بخش را حذف کرد.
+| بررسی می‌کنیم فایل‌های Route به درستی بارگذاری شده باشند.
 |
 */
 
-const GroupController = require("./controllers/GroupController");
+function validateRouter(name, router) {
 
-console.log("========== GROUP ROUTE TEST ==========");
+    if (
+        !router ||
+        !Array.isArray(router.stack)
+    ) {
 
-console.log(
-    "GROUP ROUTES:",
-    groupRoutes.stack
-        .filter(layer => layer.route)
-        .map(layer => layer.route.path)
-);
+        throw new Error(
+            `${name} Router is invalid or not exported correctly.`
+        );
 
-console.log(
-    "GROUP CONTROLLER:",
-    typeof GroupController
-);
+    }
 
-console.log(
-    "GROUP SEARCH:",
-    typeof GroupController.search
-);
+    console.log(
+        `[ROUTER LOADED] ${name}`
+    );
 
-console.log("======================================");
+}
+
+
+// بررسی تمام Routerها
+
+validateRouter("GROUP", groupRoutes);
+
+validateRouter("PERSON", personRoutes);
+
+validateRouter("APPLICANT", applicantRoutes);
+
+validateRouter("VEHICLE", vehicleRoutes);
+
+validateRouter("EQUIPMENT", equipmentRoutes);
+
+validateRouter("PERMISSION", permissionRoutes);
+
+validateRouter("AUTH", authRoutes);
 
 
 /*
 |--------------------------------------------------------------------------
-| 8. اتصال Route ها به آدرس‌های اصلی API
+| SECTION 9: ROUTE DEBUG FUNCTION
 |--------------------------------------------------------------------------
 |
-| در این قسمت هر Route به پیشوند اختصاصی خود متصل می‌شود.
+| مسیرهای تعریف‌شده در هر Router را نمایش می‌دهد.
 |
-| درخواست‌های Frontend ابتدا وارد این قسمت می‌شوند
-| و سپس به Route و Controller مربوطه هدایت می‌شوند.
+*/
+
+function printRoutes(name, router) {
+
+    console.log(`\n========== ${name} ROUTES ==========`);
+
+    const routes = router.stack
+
+        .filter(layer => layer.route)
+
+        .map(layer => ({
+
+            path: layer.route.path,
+
+            methods: Object.keys(layer.route.methods)
+                .map(method => method.toUpperCase())
+
+        }));
+
+    console.table(routes);
+
+    console.log(
+        `TOTAL ${name} ROUTES:`,
+        routes.length
+    );
+
+    return routes;
+
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| SECTION 10: MOUNT API ROUTES
+|--------------------------------------------------------------------------
+|
+| در این قسمت Routerها به آدرس اصلی API متصل می‌شوند.
+|
+| مثال:
+|
+| app.use("/api/equipments", equipmentRoutes)
+|
+| یعنی:
+|
+| router.post("/")
+|
+| معادل است با:
+|
+| POST /api/equipments
 |
 */
 
 
 // --------------------------------------
-// 8-1. API مدیریت گروه‌ها
+// 10-1. GROUP API
 // --------------------------------------
-
-// آدرس پایه:
-// /api/groups
-//
-// مثال:
-// GET /api/groups/search?q=GROUP_UUID
 
 app.use(
     "/api/groups",
@@ -308,14 +382,8 @@ app.use(
 
 
 // --------------------------------------
-// 8-2. API احراز هویت
+// 10-2. AUTH API
 // --------------------------------------
-
-// آدرس پایه:
-// /api/auth
-//
-// مثال:
-// POST /api/auth/login
 
 app.use(
     "/api/auth",
@@ -324,17 +392,8 @@ app.use(
 
 
 // --------------------------------------
-// 8-3. API مدیریت اشخاص
+// 10-3. PERSON API
 // --------------------------------------
-
-// آدرس پایه:
-// /api/persons
-//
-// مثال:
-// GET    /api/persons
-// POST   /api/persons
-// PUT    /api/persons/:id
-// DELETE /api/persons/:id
 
 app.use(
     "/api/persons",
@@ -343,11 +402,8 @@ app.use(
 
 
 // --------------------------------------
-// 8-4. API مدیریت درخواست‌ها
+// 10-4. APPLICANT API
 // --------------------------------------
-
-// آدرس پایه:
-// /api/applicants
 
 app.use(
     "/api/applicants",
@@ -356,21 +412,8 @@ app.use(
 
 
 // --------------------------------------
-// 8-5. API مدیریت خودروها
+// 10-5. VEHICLE API
 // --------------------------------------
-
-// آدرس پایه:
-// /api/vehicles
-//
-// مثال:
-// GET    /api/vehicles
-// GET    /api/vehicles/group/:groupUuid
-// GET    /api/vehicles/:id
-// POST   /api/vehicles
-// PUT    /api/vehicles/:id
-// DELETE /api/vehicles/:id
-//
-// ثبت و ویرایش خودرو از طریق VehicleController انجام می‌شود.
 
 app.use(
     "/api/vehicles",
@@ -379,11 +422,42 @@ app.use(
 
 
 // --------------------------------------
-// 8-6. API مدیریت مجوزها
+// 10-6. EQUIPMENT API
 // --------------------------------------
+console.log("========== EQUIPMENT ROUTER CHECK ==========");
 
-// آدرس پایه:
-// /api/permissions
+console.log(
+    "Equipment Router:",
+    typeof equipmentRoutes
+);
+
+console.log(
+    "Equipment Router Stack:",
+    equipmentRoutes.stack?.map(route => ({
+        path: route.route?.path,
+        methods: route.route?.methods
+    }))
+);
+
+console.log("============================================");
+// تمام درخواست‌های /api/equipments به equipmentRoutes می‌روند.
+
+app.use(
+    "/api/equipments",
+    equipmentRoutes
+);
+console.log("EQUIPMENT ROUTER MOUNTED");
+
+console.log(
+    equipmentRoutes.stack.map(route => ({
+        path: route.route?.path,
+        methods: route.route?.methods
+    }))
+);
+
+// --------------------------------------
+// 10-7. PERMISSION API
+// --------------------------------------
 
 app.use(
     "/api/permissions",
@@ -393,15 +467,33 @@ app.use(
 
 /*
 |--------------------------------------------------------------------------
-| 9. API آزمایشی سرور
+| SECTION 11: PRINT ALL ROUTES
+|--------------------------------------------------------------------------
+*/
+
+printRoutes("GROUP", groupRoutes);
+
+printRoutes("PERSON", personRoutes);
+
+printRoutes("APPLICANT", applicantRoutes);
+
+printRoutes("VEHICLE", vehicleRoutes);
+
+printRoutes("EQUIPMENT", equipmentRoutes);
+
+printRoutes("PERMISSION", permissionRoutes);
+
+printRoutes("AUTH", authRoutes);
+
+
+/*
+|--------------------------------------------------------------------------
+| SECTION 12: HEALTH CHECK API
 |--------------------------------------------------------------------------
 |
-| این مسیر برای اطمینان از فعال بودن Backend است.
+| برای بررسی فعال بودن Backend
 |
-| آدرس:
-| http://localhost:3000/testapi
-|
-| پاسخ شامل وضعیت سرور و مسیر پوشه آپلود خواهد بود.
+| GET /testapi
 |
 */
 
@@ -411,13 +503,15 @@ app.get("/testapi", (req, res) => {
 
         success: true,
 
-        message: "API is working",
+        message: "Airport Access Control API is working",
 
         server: SERVER_DIR,
 
         uploadDirectory: UPLOAD_DIR,
 
-        uploadExists: fs.existsSync(UPLOAD_DIR)
+        uploadExists: fs.existsSync(UPLOAD_DIR),
+
+        timestamp: new Date().toISOString()
 
     });
 
@@ -426,21 +520,61 @@ app.get("/testapi", (req, res) => {
 
 /*
 |--------------------------------------------------------------------------
-| 10. مدیریت درخواست‌های نامعتبر (404)
+| SECTION 13: EQUIPMENT DEBUG API
 |--------------------------------------------------------------------------
 |
-| اگر درخواست به هیچ‌یک از Route های تعریف‌شده نرسد،
-| این بخش اجرا می‌شود.
+| نمایش مسیرهای ثبت‌شده تجهیزات
 |
-| مثال:
-| GET /api/unknown
+| GET /api/equipments-debug
+|
+| این مسیر فقط برای عیب‌یابی است.
+|
+*/
+
+app.get("/api/equipments-debug", (req, res) => {
+
+    const routes = equipmentRoutes.stack
+
+        .filter(layer => layer.route)
+
+        .map(layer => ({
+
+            path: layer.route.path,
+
+            methods: Object.keys(layer.route.methods)
+
+        }));
+
+    return res.status(200).json({
+
+        success: true,
+
+        message: "Equipment router loaded successfully",
+
+        mountedAt: "/api/equipments",
+
+        routes
+
+    });
+
+});
+
+
+/*
+|--------------------------------------------------------------------------
+| SECTION 14: 404 HANDLER
+|--------------------------------------------------------------------------
+|
+| این Middleware باید بعد از تمام Routeها قرار بگیرد.
+|
+| اگر هیچ Routeای درخواست را پاسخ ندهد، این بخش اجرا می‌شود.
 |
 */
 
 app.use((req, res) => {
 
-    console.log(
-        "404 REQUEST:",
+    console.error(
+        "[404 NOT FOUND]",
         req.method,
         req.originalUrl
     );
@@ -462,24 +596,31 @@ app.use((req, res) => {
 
 /*
 |--------------------------------------------------------------------------
-| 11. مدیریت خطاهای عمومی سرور
+| SECTION 15: GLOBAL ERROR HANDLER
 |--------------------------------------------------------------------------
 |
-| خطاهایی که در Middleware ها و مسیرهای بعدی
-| به این بخش ارسال شوند، اینجا مدیریت می‌شوند.
-|
-| نکته:
-| خطاهای داخل Controller که خود Controller آن‌ها را
-| با try/catch مدیریت کرده باشد، معمولاً به این بخش نمی‌رسند.
+| مدیریت خطاهای عمومی Express
 |
 */
 
 app.use((err, req, res, next) => {
 
-    console.error("SERVER ERROR:", err);
+    console.error("\n========================================");
+
+    console.error("[GLOBAL SERVER ERROR]");
+
+    console.error("METHOD:", req.method);
+
+    console.error("URL:", req.originalUrl);
+
+    console.error("ERROR:", err);
+
+    console.error("========================================\n");
 
     if (res.headersSent) {
+
         return next(err);
+
     }
 
     return res.status(err.status || 500).json({
@@ -495,11 +636,11 @@ app.use((err, req, res, next) => {
 
 /*
 |--------------------------------------------------------------------------
-| 12. راه‌اندازی سرور
+| SECTION 16: START SERVER
 |--------------------------------------------------------------------------
 |
 | ابتدا اتصال دیتابیس بررسی می‌شود.
-| فقط در صورت اتصال موفق، سرور HTTP اجرا خواهد شد.
+| در صورت موفقیت، HTTP Server اجرا خواهد شد.
 |
 */
 
@@ -508,66 +649,87 @@ async function startServer() {
     try {
 
         // ----------------------------------
-        // 12-1. اتصال به دیتابیس
+        // 16-1. DATABASE CONNECTION
         // ----------------------------------
 
         await sequelize.authenticate();
 
-        console.log("MySQL Connected");
+        console.log(
+            "[DATABASE] MySQL Connected Successfully"
+        );
 
 
         // ----------------------------------
-        // 12-2. اجرای سرور HTTP
+        // 16-2. START HTTP SERVER
         // ----------------------------------
 
-        const server = app.listen(PORT, HOST, () => {
+        const server = app.listen(
+            PORT,
+            HOST,
+            () => {
 
-            console.log("-------------------------------------");
+                console.log("\n========================================");
 
-            console.log("SERVER RUNNING");
+                console.log("SERVER STARTED SUCCESSFULLY");
 
-            console.log("ACTIVE SERVER FILE:", __filename);
+                console.log("ACTIVE SERVER FILE:", __filename);
 
-            console.log(
-                `URL: http://localhost:${PORT}`
-            );
+                console.log(`HOST: ${HOST}`);
 
-            console.log(
-                `TEST API: http://localhost:${PORT}/testapi`
-            );
+                console.log(`PORT: ${PORT}`);
 
-            console.log(
-                `GROUP API: http://localhost:${PORT}/api/groups/search?q=YOUR_GROUP_UUID`
-            );
+                console.log(`BASE URL: http://localhost:${PORT}`);
 
-            console.log(
-                `VEHICLE API: http://localhost:${PORT}/api/vehicles`
-            );
+                console.log(`TEST API: http://localhost:${PORT}/testapi`);
 
-            console.log("-------------------------------------");
+                console.log(`GROUP API: http://localhost:${PORT}/api/groups`);
 
-        });
+                console.log(`PERSON API: http://localhost:${PORT}/api/persons`);
+
+                console.log(`VEHICLE API: http://localhost:${PORT}/api/vehicles`);
+
+                console.log(`EQUIPMENT API: http://localhost:${PORT}/api/equipments`);
+
+                console.log(`EQUIPMENT DEBUG: http://localhost:${PORT}/api/equipments-debug`);
+
+                console.log("========================================\n");
+
+            }
+        );
 
 
         // ----------------------------------
-        // 12-3. مدیریت خطاهای HTTP Server
+        // 16-3. HTTP SERVER ERROR
         // ----------------------------------
 
         server.on("error", (error) => {
 
             console.error(
-                "HTTP SERVER ERROR:",
+                "[HTTP SERVER ERROR]",
                 error
             );
 
+            if (error.code === "EADDRINUSE") {
+
+                console.error(
+                    `PORT ${PORT} IS ALREADY IN USE`
+                );
+
+            }
+
         });
+
+        return server;
 
     } catch (error) {
 
-        console.error(
-            "DATABASE CONNECTION ERROR:",
-            error
-        );
+        console.error("\n========================================");
+
+        console.error("[SERVER STARTUP FAILED]");
+
+        console.error(error);
+
+        console.error("========================================\n");
 
         process.exit(1);
 
@@ -578,11 +740,8 @@ async function startServer() {
 
 /*
 |--------------------------------------------------------------------------
-| 13. اجرای اولیه سرور
+| SECTION 17: RUN APPLICATION
 |--------------------------------------------------------------------------
-|
-| با اجرای فایل server.js تابع startServer فراخوانی می‌شود.
-|
 */
 
 startServer();
@@ -590,12 +749,8 @@ startServer();
 
 /*
 |--------------------------------------------------------------------------
-| 14. Export برنامه Express
+| SECTION 18: EXPORT EXPRESS APP
 |--------------------------------------------------------------------------
-|
-| امکان استفاده از app در تست‌ها یا ماژول‌های دیگر
-| فراهم می‌شود.
-|
 */
 
 module.exports = app;

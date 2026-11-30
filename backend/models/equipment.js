@@ -8,58 +8,67 @@ module.exports = (sequelize, DataTypes) => {
     class Equipment extends Model {
 
         static associate(models) {
-
-            // هر تجهیز متعلق به یک درخواست است
-            Equipment.belongsTo(models.Request, {
-                foreignKey: "request_id",
-                as: "request"
-            });
-
-            // مالکیت تجهیزات بر اساس group_uuid است.
-            // فعلاً ارتباط مستقیم با Person تعریف نمی‌شود.
-
+            // ارتباط تجهیزات با گروه از طریق group_uuid
         }
 
     }
 
     Equipment.init({
 
-        // شناسه گروه پرسنلی
+        id: {
+            type: DataTypes.INTEGER,
+            primaryKey: true,
+            autoIncrement: true
+        },
+
         group_uuid: {
             type: DataTypes.UUID,
-            allowNull: false
+            allowNull: true
         },
 
-        // شناسه درخواست
-        request_id: {
+        applicant_id: {
             type: DataTypes.INTEGER,
-            allowNull: false
+            allowNull: true
         },
 
-        // عنوان تجهیز
+        person_id: {
+            type: DataTypes.INTEGER,
+            allowNull: true
+        },
+
         title: {
-            type: DataTypes.STRING,
-            allowNull: false
+            type: DataTypes.STRING(255),
+            allowNull: true
         },
 
-        // تعداد
         quantity: {
             type: DataTypes.INTEGER,
-            allowNull: false
+            allowNull: true,
+            defaultValue: 1,
+            validate: {
+                min: 1
+            }
         },
 
-        // توضیحات
         description: {
             type: DataTypes.TEXT,
             allowNull: true
+        },
+
+        // مسیر تصویر تجهیزات
+        photo: {
+            type: DataTypes.STRING(255),
+            allowNull: true,
+            defaultValue: null
         }
 
     }, {
 
         sequelize,
-        modelName: "Equipment",
-        tableName: "equipments",
-        freezeTableName: true
+        modelName: 'Equipment',
+        tableName: 'equipments',
+        freezeTableName: true,
+        timestamps: true
 
     });
 
