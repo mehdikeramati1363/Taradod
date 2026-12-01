@@ -108,52 +108,27 @@ export default function Home() {
     // LOAD ALL DATA FROM DATABASE
     // -------------------------------------------------
 
-    const loadAllData = useCallback(async () => {
+const loadAllData = async () => {
+    try {
         setLoading(true);
-        setError("");
 
-        const results = await Promise.allSettled([
-            api.get("/persons"),
-            api.get("/vehicles"),
-            api.get("/equipments")
-        ]);
+        const response = await api.get("/persons");
 
-        const errors = [];
-
-        if (results[0].status === "fulfilled") {
-            setPersons(extractRecords(results[0].value, "persons"));
-        } else {
-            console.error("LOAD PERSONS ERROR:", results[0].reason);
-            errors.push("پرسنل");
+        if (response.data.success) {
+            setPersons(response.data.data || []);
         }
 
-        if (results[1].status === "fulfilled") {
-            setVehicles(extractRecords(results[1].value, "vehicles"));
-        } else {
-            console.error("LOAD VEHICLES ERROR:", results[1].reason);
-            errors.push("خودروها");
-        }
-
-        if (results[2].status === "fulfilled") {
-            setEquipments(extractRecords(results[2].value, "equipments"));
-        } else {
-            console.error("LOAD EQUIPMENTS ERROR:", results[2].reason);
-            errors.push("تجهیزات");
-        }
-
-        if (errors.length) {
-            setError(
-                `دریافت اطلاعات این بخش‌ها ناموفق بود: ${errors.join("، ")}. مسیرهای GET بک‌اند را بررسی کنید.`
-            );
-        }
-
-        setLastUpdate(new Date());
+    } catch (error) {
+        console.error("LOAD PERSONS ERROR:", error);
+        setError("دریافت اطلاعات پرسنل ناموفق بود.");
+    } finally {
         setLoading(false);
-    }, []);
+    }
+};
 
-    useEffect(() => {
-        loadAllData();
-    }, [loadAllData]);
+useEffect(() => {
+    loadAllData();
+}, []);
 
     // -------------------------------------------------
     // SEARCH GROUP

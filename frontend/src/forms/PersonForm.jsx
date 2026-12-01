@@ -76,7 +76,19 @@ const residences = [
     "آذربایجان غربی", "اردبیل", "زنجان", "قزوین",
     "قم", "مرکزی", "سمنان", "سیستان و بلوچستان"
 ];
-
+const educationLevels = [
+    "بی‌سواد",
+    "ابتدایی",
+    "سیکل",
+    "دیپلم",
+    "فوق دیپلم",
+    "کارشناسی",
+    "کارشناسی ارشد",
+    "دکتری",
+    "فوق دکتری",
+    "حوزوی",
+    "سایر"
+];
 
 // =====================================================
 // فیلدهای مدارک
@@ -854,19 +866,29 @@ export default function PersonForm({ onFinish }) {
                         </div>
 
 
-                        <div>
-                            <label className="font-bold mb-2 block">
-                                تحصیلات
-                            </label>
+                      <div>
+    <label className="font-bold mb-2 block">
+        مقطع تحصیلی
+    </label>
 
-                            <input
-                                name="education"
-                                value={person.education}
-                                onChange={e => handleChange(index, e)}
-                                disabled={loading}
-                                className="w-full border rounded-xl p-3"
-                            />
-                        </div>
+    <select
+        name="education"
+        value={person.education}
+        onChange={e => handleChange(index, e)}
+        disabled={loading}
+        className="w-full border rounded-xl p-3 bg-white"
+    >
+        <option value="">
+            انتخاب مقطع تحصیلی
+        </option>
+
+        {educationLevels.map(item => (
+            <option key={item} value={item}>
+                {item}
+            </option>
+        ))}
+    </select>
+</div>
 
 
                         <div className="md:col-span-2">
