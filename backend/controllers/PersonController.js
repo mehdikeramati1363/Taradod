@@ -178,6 +178,7 @@ exports.show = async (req, res) => {
         }
 
         const item = person.toJSON();
+        item.photo = item.photo || null;
 
         item.documents = await getPersonDocuments(person.id);
 
@@ -303,7 +304,21 @@ exports.store = async (req, res) => {
 
         currentOperation = 'READ UPLOADED FILES';
 
-        uploadedFiles = getUploadedFiles(req);
+     
+
+
+        // دریافت فایل‌های آپلودشده
+const uploadedFiles = getUploadedFiles(req);
+
+// بررسی فایل‌هایی که از React به بک‌اند رسیده‌اند
+console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
+    fieldname: file.fieldname,
+    originalname: file.originalname,
+    path: file.path,
+    mimetype: file.mimetype
+})));
+
+// ادامه کد ثبت اشخاص و ذخیره فایل‌ها
 
         console.log('BODY:', req.body);
         console.log('FILES COUNT:', uploadedFiles.length);
@@ -600,6 +615,10 @@ exports.store = async (req, res) => {
         // 11. اتصال فایل‌ها به اشخاص
         // ---------------------------------------------
 
+        // ---------------------------------------------
+        // 11. اتصال فایل‌ها به اشخاص و ذخیره عکس پرسنلی
+        // ---------------------------------------------
+
         currentOperation = 'CREATE DOCUMENTS';
 
         const savedDocuments = [];
@@ -632,6 +651,25 @@ exports.store = async (req, res) => {
 
             savedDocuments.push(document);
 
+            // ذخیره مسیر عکس پرسنلی در جدول persons
+            if (fileInfo.field === 'personal_photo') {
+
+                await person.update(
+                    {
+                        photo: documentPayload.file_path
+                    },
+                    {
+                        transaction
+                    }
+                );
+
+                console.log(
+                    'PERSON PHOTO SAVED:',
+                    person.id,
+                    person.photo
+                );
+            }
+
             console.log(
                 'DOCUMENT SAVED:',
                 document.id,
@@ -641,6 +679,7 @@ exports.store = async (req, res) => {
                 fileInfo.field
             );
         }
+
 
         // ---------------------------------------------
         // 12. ثبت نهایی تراکنش
@@ -683,7 +722,8 @@ exports.store = async (req, res) => {
                 firstname: person.firstname,
                 lastname: person.lastname,
                 group_uuid: person.group_uuid,
-                is_leader: person.is_leader
+                is_leader: person.is_leader,
+                 photo: person.photo
             })),
 
             persons_count: savedPersons.length,

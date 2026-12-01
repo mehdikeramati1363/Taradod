@@ -18,8 +18,7 @@ import {
     Settings,
     Users,
     AlertCircle,
-    CheckCircle2,
-    RefreshCw
+    CheckCircle2
 } from "lucide-react";
 
 
@@ -27,42 +26,23 @@ import {
 // HELPERS
 // =====================================================
 
-// استخراج رکوردهای ثبت‌شده از پاسخ Backend
 const extractRecords = (response, key) => {
-
     const data = response?.data ?? response;
 
-    if (Array.isArray(data)) {
-        return data;
-    }
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data?.[key])) return data[key];
+    if (Array.isArray(data?.data)) return data.data;
+    if (Array.isArray(data?.data?.[key])) return data.data[key];
 
-    if (Array.isArray(data?.[key])) {
-        return data[key];
-    }
-
-    if (Array.isArray(data?.data)) {
-        return data.data;
-    }
-
-    if (Array.isArray(data?.data?.[key])) {
-        return data.data[key];
-    }
-
-    if (data && typeof data === "object") {
-
-        if (data.id !== undefined) {
-            return [data];
-        }
-
+    if (data && typeof data === "object" && data.id !== undefined) {
+        return [data];
     }
 
     return [];
 };
 
 
-// جلوگیری از ثبت تکراری رکوردهای دارای ID
 const appendUnique = (previous, incoming) => {
-
     const existingIds = new Set(
         previous
             .filter(item => item.id != null)
@@ -70,34 +50,19 @@ const appendUnique = (previous, incoming) => {
     );
 
     const newRecords = incoming.filter(item => {
-
-        if (!item || typeof item !== "object") {
-            return false;
-        }
-
-        if (item.id == null) {
-            return true;
-        }
+        if (!item || typeof item !== "object") return false;
+        if (item.id == null) return true;
 
         return !existingIds.has(String(item.id));
-
     });
 
     return [...previous, ...newRecords];
-
 };
 
 
-// حذف File از اطلاعاتی که در State نگهداری می‌شوند
 const removeFileObjects = (item) => {
-
-    const {
-        photo,
-        ...rest
-    } = item;
-
+    const { photo, personal_photo, ...rest } = item;
     return rest;
-
 };
 
 
@@ -107,12 +72,10 @@ const removeFileObjects = (item) => {
 
 export default function Home() {
 
-
     // =====================================================
     // 1. STATE MANAGEMENT
     // =====================================================
 
-    // فقط اطلاعات ثبت‌شده در نشست فعلی
     const [persons, setPersons] = useState([]);
     const [vehicles, setVehicles] = useState([]);
     const [equipments, setEquipments] = useState([]);
@@ -120,11 +83,9 @@ export default function Home() {
     const [modal, setModal] = useState(null);
 
     const [selectedPerson, setSelectedPerson] = useState(null);
-
     const [selectedGroup, setSelectedGroup] = useState(null);
 
     const [error, setError] = useState("");
-
     const [lastUpdate, setLastUpdate] = useState(null);
 
 
@@ -144,24 +105,17 @@ export default function Home() {
         try {
 
             const response = await api.get("/groups/search", {
-                params: {
-                    q: searchText
-                }
+                params: { q: searchText }
             });
 
             const payload = response.data;
 
-            console.log(
-                "GROUP SEARCH RESPONSE:",
-                payload
-            );
+            console.log("GROUP SEARCH RESPONSE:", payload);
 
             if (payload?.success === false) {
-
                 throw new Error(
                     payload.message || "خطا در جست‌وجوی گروه"
                 );
-
             }
 
             const groups = Array.isArray(payload?.data)
@@ -195,11 +149,6 @@ export default function Home() {
                     : []
             };
 
-            console.log(
-                "SELECTED GROUP DETAILS:",
-                normalizedGroup
-            );
-
             setSelectedGroup(normalizedGroup);
 
             return normalizedGroup;
@@ -216,9 +165,7 @@ export default function Home() {
                 err.message ||
                 "خطا در جست‌وجوی گروه"
             );
-
         }
-
     };
 
 
@@ -231,10 +178,7 @@ export default function Home() {
 
         try {
 
-            console.log(
-                "PERSON FORM SUBMITTED:",
-                createdPersons
-            );
+            console.log("PERSON FORM SUBMITTED:", createdPersons);
 
             const savedPersons = extractRecords(
                 createdPersons,
@@ -242,16 +186,9 @@ export default function Home() {
             );
 
             if (savedPersons.length === 0) {
-
-                console.warn(
-                    "PERSON RESPONSE DOES NOT CONTAIN SAVED RECORDS:",
-                    createdPersons
-                );
-
                 throw new Error(
-                    "ثبت انجام شده است، اما اطلاعات اشخاص ثبت‌شده از فرم دریافت نشد. پاسخ Backend را بررسی کنید."
+                    "ثبت انجام شده است، اما اطلاعات اشخاص از پاسخ Backend دریافت نشد."
                 );
-
             }
 
             setPersons(previous =>
@@ -260,10 +197,7 @@ export default function Home() {
 
             setLastUpdate(new Date());
 
-            console.log(
-                "NEW PERSONS ADDED:",
-                savedPersons
-            );
+            console.log("NEW PERSONS ADDED:", savedPersons);
 
             setModal(null);
             setSelectedPerson(null);
@@ -271,22 +205,144 @@ export default function Home() {
 
         } catch (err) {
 
-            console.error(
-                "FINISH PERSON ERROR:",
-                err
-            );
+            console.error("FINISH PERSON ERROR:", err);
 
             alert(err.message || "خطا در نمایش اشخاص ثبت‌شده");
 
             throw err;
-
         }
-
     };
 
 
     // =====================================================
-    // 4. FINISH VEHICLE FORM
+    // 4. UPDATE PERSON
+    // اتصال نهایی به PersonForm و Backend پس از بررسی آن‌ها
+    // =====================================================
+
+    const finishPersonUpdate = async (updatedPerson) => {
+
+        try {
+
+            if (!selectedPerson?.id) {
+                throw new Error("شخصی برای ویرایش انتخاب نشده است.");
+            }
+
+            // این تابع در صورتی قابل استفاده است که PersonForm
+            // اطلاعات به‌روزشده را به onFinish تحویل دهد.
+            const saved = extractRecords(
+                updatedPerson,
+                "persons"
+            )[0];
+
+            if (!saved?.id) {
+                throw new Error(
+                    "پاسخ ویرایش شامل اطلاعات شخص به‌روزشده نیست."
+                );
+            }
+
+            setPersons(previous =>
+                previous.map(item =>
+                    String(item.id) === String(saved.id)
+                        ? { ...item, ...saved }
+                        : item
+                )
+            );
+
+            setSelectedPerson(null);
+            setSelectedGroup(null);
+            setModal(null);
+            setLastUpdate(new Date());
+
+            alert("اطلاعات شخص با موفقیت به‌روزرسانی شد.");
+
+        } catch (err) {
+
+            console.error("UPDATE PERSON ERROR:", err);
+
+            alert(
+                err.response?.data?.message ||
+                err.message ||
+                "خطا در ویرایش اطلاعات شخص"
+            );
+
+            throw err;
+        }
+    };
+
+
+    // =====================================================
+    // 5. DELETE PERSON
+    // DELETE /api/persons/:id
+    // =====================================================
+
+    const handleDeletePerson = async (person) => {
+
+        if (!person?.id) {
+            alert("شناسه شخص معتبر نیست.");
+            return;
+        }
+
+        const fullName = [
+            person.first_name,
+            person.last_name
+        ].filter(Boolean).join(" ");
+
+        const confirmed = window.confirm(
+            `آیا از حذف ${fullName || "این شخص"} اطمینان دارید؟`
+        );
+
+        if (!confirmed) return;
+
+        try {
+
+            console.log("DELETE PERSON ID:", person.id);
+
+            const response = await api.delete(
+                `/persons/${person.id}`
+            );
+
+            if (response.data?.success === false) {
+                throw new Error(
+                    response.data.message || "حذف شخص ناموفق بود."
+                );
+            }
+
+            setPersons(previous =>
+                previous.filter(item =>
+                    String(item.id) !== String(person.id)
+                )
+            );
+
+            if (
+                selectedPerson &&
+                String(selectedPerson.id) === String(person.id)
+            ) {
+                setSelectedPerson(null);
+                setModal(null);
+            }
+
+            setLastUpdate(new Date());
+
+            alert("شخص با موفقیت حذف شد.");
+
+        } catch (err) {
+
+            console.error(
+                "DELETE PERSON ERROR:",
+                err.response?.data || err
+            );
+
+            alert(
+                err.response?.data?.message ||
+                err.message ||
+                "خطا در حذف شخص"
+            );
+        }
+    };
+
+
+    // =====================================================
+    // 6. FINISH VEHICLE FORM
     // POST /api/vehicles
     // =====================================================
 
@@ -294,45 +350,19 @@ export default function Home() {
 
         try {
 
-            // -----------------------------------------
-            // 4-1. بررسی گروه
-            // -----------------------------------------
-
             const group = groupFromForm || selectedGroup;
 
             if (!group?.group_uuid) {
                 throw new Error("گروه پرسنلی انتخاب نشده است.");
             }
 
-            const groupUuid = group.group_uuid;
-
-            // -----------------------------------------
-            // 4-2. بررسی اطلاعات خودروها
-            // -----------------------------------------
-
-            if (
-                !Array.isArray(vehiclesData) ||
-                vehiclesData.length === 0
-            ) {
-                throw new Error(
-                    "اطلاعات خودرویی برای ثبت ارسال نشده است."
-                );
+            if (!Array.isArray(vehiclesData) || vehiclesData.length === 0) {
+                throw new Error("اطلاعات خودرویی برای ثبت ارسال نشده است.");
             }
-
-            // -----------------------------------------
-            // 4-3. ایجاد FormData
-            // -----------------------------------------
 
             const formData = new FormData();
 
-            formData.append(
-                "group_uuid",
-                groupUuid
-            );
-
-            // -----------------------------------------
-            // 4-4. آماده‌سازی خودروها
-            // -----------------------------------------
+            formData.append("group_uuid", group.group_uuid);
 
             const vehiclePayload = vehiclesData.map((vehicle, index) => {
 
@@ -362,7 +392,6 @@ export default function Home() {
                     );
                 }
 
-                // بررسی عضویت شخص در گروه
                 if (vehicle.assignment_type === "person") {
 
                     const personExists = group.persons?.some(
@@ -376,157 +405,70 @@ export default function Home() {
                             `شخص انتخاب‌شده برای خودروی شماره ${index + 1} عضو این گروه نیست.`
                         );
                     }
-
                 }
 
                 return {
-
-                    group_uuid: groupUuid,
-
+                    group_uuid: group.group_uuid,
                     car_type: vehicle.type.trim(),
-
                     plate: vehicle.plate.trim(),
-
                     chassis: vehicle.chassis?.trim() || null,
-
                     color: vehicle.color?.trim() || null,
-
                     model: vehicle.model?.trim() || null,
-
-                    assignment_type:
-                        vehicle.assignment_type || "group",
-
+                    assignment_type: vehicle.assignment_type || "group",
                     assigned_person_id:
                         vehicle.assignment_type === "person"
                             ? Number(vehicle.assigned_person_id)
                             : null
-
                 };
-
             });
-
-            // -----------------------------------------
-            // 4-5. افزودن اطلاعات خودروها
-            // -----------------------------------------
 
             formData.append(
                 "vehicles",
                 JSON.stringify(vehiclePayload)
             );
 
-            // -----------------------------------------
-            // 4-6. افزودن تصاویر
-            // -----------------------------------------
-
             vehiclesData.forEach((vehicle, index) => {
-
                 if (vehicle.photo instanceof File) {
-
                     formData.append(
                         `vehicles[${index}][photo]`,
                         vehicle.photo
                     );
-
                 }
-
             });
 
-            // -----------------------------------------
-            // 4-7. نمایش اطلاعات ارسالی
-            // -----------------------------------------
-
-            console.log(
-                "VEHICLE GROUP UUID:",
-                groupUuid
-            );
-
-            console.log(
-                "VEHICLE PAYLOAD:",
-                vehiclePayload
-            );
-
-            console.log(
-                "VEHICLE FORMDATA:",
-                Array.from(formData.entries()).map(
-                    ([key, value]) => ({
-                        key,
-                        value: value instanceof File
-                            ? value.name
-                            : value
-                    })
-                )
-            );
-
-            // -----------------------------------------
-            // 4-8. ارسال به Backend
-            // -----------------------------------------
+            console.log("VEHICLE PAYLOAD:", vehiclePayload);
 
             const response = await api.post(
                 "/vehicles",
                 formData
             );
 
-            console.log(
-                "VEHICLE STORE RESPONSE:",
-                response.data
-            );
+            console.log("VEHICLE STORE RESPONSE:", response.data);
 
             if (!response.data?.success) {
                 throw new Error(
-                    response.data?.message ||
-                    "ثبت خودروها ناموفق بود."
+                    response.data?.message || "ثبت خودروها ناموفق بود."
                 );
             }
-
-            // -----------------------------------------
-            // 4-9. دریافت رکوردهای ثبت‌شده از پاسخ
-            // بدون GET
-            // -----------------------------------------
 
             let savedVehicles = extractRecords(
                 response.data,
                 "vehicles"
             );
 
-            // در صورت عدم برگشت رکوردها از Backend،
-            // از اطلاعات فرم برای نمایش موقت استفاده می‌شود.
-
             if (savedVehicles.length === 0) {
-
-                savedVehicles = vehiclesData.map(
-                    (vehicle, index) => ({
-
-                        ...removeFileObjects(vehicle),
-
-                        ...vehiclePayload[index],
-
-                        photoPreview:
-                            vehicle.photoPreview || null
-
-                    })
-                );
-
+                savedVehicles = vehiclesData.map((vehicle, index) => ({
+                    ...removeFileObjects(vehicle),
+                    ...vehiclePayload[index],
+                    photoPreview: vehicle.photoPreview || null
+                }));
             }
-
-            // -----------------------------------------
-            // 4-10. افزودن خودروهای جدید به State
-            // -----------------------------------------
 
             setVehicles(previous =>
                 appendUnique(previous, savedVehicles)
             );
 
             setLastUpdate(new Date());
-
-            console.log(
-                "NEW VEHICLES ADDED:",
-                savedVehicles
-            );
-
-            // -----------------------------------------
-            // 4-11. بستن فرم
-            // -----------------------------------------
-
             setModal(null);
             setSelectedGroup(null);
 
@@ -541,11 +483,6 @@ export default function Home() {
                 err.response?.data || err
             );
 
-            console.error(
-                "VEHICLE ERROR MESSAGE:",
-                err.message
-            );
-
             alert(
                 err.response?.data?.message ||
                 err.message ||
@@ -553,14 +490,12 @@ export default function Home() {
             );
 
             throw err;
-
         }
-
     };
 
 
     // =====================================================
-    // 5. FINISH EQUIPMENT FORM
+    // 7. FINISH EQUIPMENT FORM
     // POST /api/equipments
     // =====================================================
 
@@ -568,27 +503,15 @@ export default function Home() {
 
         try {
 
-            // -----------------------------------------
-            // 5-1. بررسی گروه
-            // -----------------------------------------
-
             const selected = group || selectedGroup;
 
             if (!selected?.group_uuid) {
-                throw new Error(
-                    "گروه پرسنلی انتخاب نشده است."
-                );
+                throw new Error("گروه پرسنلی انتخاب نشده است.");
             }
 
             if (!Array.isArray(data) || data.length === 0) {
-                throw new Error(
-                    "حداقل یک تجهیز باید ثبت شود."
-                );
+                throw new Error("حداقل یک تجهیز باید ثبت شود.");
             }
-
-            // -----------------------------------------
-            // 5-2. ایجاد FormData
-            // -----------------------------------------
 
             const formData = new FormData();
 
@@ -596,10 +519,6 @@ export default function Home() {
                 "group_uuid",
                 selected.group_uuid
             );
-
-            // -----------------------------------------
-            // 5-3. آماده‌سازی تجهیزات و تصاویر
-            // -----------------------------------------
 
             let photoIndex = 0;
 
@@ -617,10 +536,7 @@ export default function Home() {
                     );
                 }
 
-                if (
-                    !Number.isInteger(quantity) ||
-                    quantity < 1
-                ) {
+                if (!Number.isInteger(quantity) || quantity < 1) {
                     throw new Error(
                         `تعداد تجهیز شماره ${index + 1} معتبر نیست.`
                     );
@@ -636,169 +552,68 @@ export default function Home() {
                         "photos",
                         item.photo
                     );
-
                 }
 
                 return {
-
                     title,
-
                     quantity,
-
                     description: item.description || null,
-
                     applicant_id: item.applicant_id || null,
-
                     person_id: item.person_id || null,
-
                     photoIndex: currentPhotoIndex
-
                 };
-
             });
-
-            // -----------------------------------------
-            // 5-4. افزودن اطلاعات تجهیزات
-            // -----------------------------------------
 
             formData.append(
                 "equipments",
                 JSON.stringify(equipmentPayload)
             );
 
-            // -----------------------------------------
-            // 5-5. نمایش اطلاعات ارسالی
-            // -----------------------------------------
-
-            console.log(
-                "EQUIPMENT GROUP UUID:",
-                selected.group_uuid
-            );
-
-            console.log(
-                "EQUIPMENT PAYLOAD:",
-                equipmentPayload
-            );
-
-            console.log(
-                "EQUIPMENT FORMDATA:",
-                Array.from(formData.entries()).map(
-                    ([key, value]) => ({
-                        key,
-                        value: value instanceof File
-                            ? value.name
-                            : value
-                    })
-                )
-            );
-
-            // -----------------------------------------
-            // 5-6. ارسال به Backend
-            // -----------------------------------------
+            console.log("EQUIPMENT PAYLOAD:", equipmentPayload);
 
             const response = await api.post(
                 "/equipments",
                 formData
             );
 
-            console.log(
-                "EQUIPMENT STORE RESPONSE:",
-                response.data
-            );
+            console.log("EQUIPMENT STORE RESPONSE:", response.data);
 
             if (!response.data?.success) {
                 throw new Error(
-                    response.data?.message ||
-                    "ثبت تجهیزات ناموفق بود."
+                    response.data?.message || "ثبت تجهیزات ناموفق بود."
                 );
             }
-
-            // -----------------------------------------
-            // 5-7. دریافت رکوردها از پاسخ Backend
-            // بدون GET
-            // -----------------------------------------
 
             let savedEquipments = extractRecords(
                 response.data,
                 "equipments"
             );
 
-            // اگر Backend رکوردها را برنگرداند،
-            // اطلاعات فرم به صورت موقت نمایش داده می‌شود.
-
             if (savedEquipments.length === 0) {
-
-                savedEquipments = data.map(
-                    (item, index) => ({
-
-                        ...removeFileObjects(item),
-
-                        ...equipmentPayload[index],
-
-                        photoPreview:
-                            item.photoPreview || null
-
-                    })
-                );
-
+                savedEquipments = data.map((item, index) => ({
+                    ...removeFileObjects(item),
+                    ...equipmentPayload[index],
+                    photoPreview: item.photoPreview || null
+                }));
             }
-
-            // -----------------------------------------
-            // 5-8. افزودن تجهیزات به State
-            // -----------------------------------------
 
             setEquipments(previous =>
                 appendUnique(previous, savedEquipments)
             );
 
             setLastUpdate(new Date());
-
-            console.log(
-                "NEW EQUIPMENTS ADDED:",
-                savedEquipments
-            );
-
-            // -----------------------------------------
-            // 5-9. بستن فرم
-            // -----------------------------------------
-
             setModal(null);
             setSelectedGroup(null);
 
-            alert(
-                "تجهیزات و تصاویر با موفقیت ثبت شدند."
-            );
+            alert("تجهیزات و تصاویر با موفقیت ثبت شدند.");
 
             return response.data;
 
         } catch (err) {
 
             console.error(
-                "========== SAVE EQUIPMENT ERROR =========="
-            );
-
-            console.error(
-                "ERROR MESSAGE:",
-                err.message
-            );
-
-            console.error(
-                "HTTP STATUS:",
-                err.response?.status
-            );
-
-            console.error(
-                "API RESPONSE:",
-                err.response?.data
-            );
-
-            console.error(
-                "REQUEST URL:",
-                err.config?.url
-            );
-
-            console.error(
-                "==========================================="
+                "SAVE EQUIPMENT ERROR:",
+                err.response?.data || err
             );
 
             alert(
@@ -808,63 +623,46 @@ export default function Home() {
             );
 
             throw err;
-
         }
-
     };
 
 
     // =====================================================
-    // 6. SELECT PERSON
+    // 8. SELECT PERSON
     // =====================================================
 
     const handleSelectPerson = (person) => {
-
-        console.log(
-            "SELECTED PERSON:",
-            person
-        );
-
+        console.log("SELECTED PERSON:", person);
         setSelectedPerson(person);
-
     };
 
 
     // =====================================================
-    // 7. OPEN MODAL
+    // 9. OPEN MODAL
     // =====================================================
 
     const openModal = (type) => {
-
         setSelectedPerson(null);
         setError("");
-
         setSelectedGroup(null);
-
         setModal(type);
-
     };
 
 
     // =====================================================
-    // 8. CLOSE MODAL
+    // 10. CLOSE MODAL
     // =====================================================
 
     const closeModal = () => {
-
         setModal(null);
-
         setSelectedPerson(null);
-
         setSelectedGroup(null);
-
         setError("");
-
     };
 
 
     // =====================================================
-    // 9. LAST UPDATE
+    // 11. LAST UPDATE
     // =====================================================
 
     const formattedLastUpdate = lastUpdate
@@ -873,68 +671,46 @@ export default function Home() {
 
 
     // =====================================================
-    // 10. UI
+    // 12. UI
     // =====================================================
 
     return (
 
-        <div
-            dir="rtl"
-            className="min-h-screen bg-slate-100"
-        >
+        <div dir="rtl" className="min-h-screen bg-slate-100">
 
             <Sidebar />
 
             <main className="mr-72 p-8">
 
-                <Header />
-
                 {/* PAGE TITLE */}
 
                 <div className="
-                    flex flex-col
-                    lg:flex-row
-                    lg:items-center
-                    lg:justify-between
-                    gap-4
-                    mt-6 mb-8
+                    flex flex-col lg:flex-row
+                    lg:items-center lg:justify-between
+                    gap-4 mt-6 mb-8
                 ">
 
                     <div>
-
-                        <h1 className="
-                            text-3xl
-                            font-bold
-                            text-blue-900
-                        ">
+                        <h1 className="text-3xl font-bold text-blue-900">
                             سامانه مدیریت تردد فرودگاه
                         </h1>
 
                         <p className="text-gray-500 mt-2">
                             مدیریت اطلاعات اشخاص، خودروها و تجهیزات
                         </p>
-
                     </div>
 
                     <div className="
-                        hidden md:flex
-                        items-center gap-2
-                        px-4 py-3
-                        bg-white rounded-xl
-                        shadow-sm
-                        text-sm text-gray-500
+                        hidden md:flex items-center gap-2
+                        px-4 py-3 bg-white rounded-xl
+                        shadow-sm text-sm text-gray-500
                     ">
-
                         <CheckCircle2 size={18} />
-
-                        <span>
-                            آخرین ثبت:
-                        </span>
+                        <span>آخرین ثبت:</span>
 
                         <span className="font-bold text-gray-700">
                             {formattedLastUpdate}
                         </span>
-
                     </div>
 
                 </div>
@@ -943,51 +719,32 @@ export default function Home() {
                 {/* ERROR MESSAGE */}
 
                 {error && (
-
                     <div className="
-                        mb-8
-                        flex items-center gap-3
-                        p-4 rounded-2xl
-                        bg-red-50
-                        border border-red-200
-                        text-red-700
+                        mb-8 flex items-center gap-3
+                        p-4 rounded-2xl bg-red-50
+                        border border-red-200 text-red-700
                     ">
-
                         <AlertCircle size={22} />
-
                         <span>{error}</span>
-
                     </div>
-
                 )}
 
 
                 {/* MAIN ACTION CARDS */}
 
-                <div className="
-                    grid grid-cols-1
-                    md:grid-cols-3
-                    gap-8
-                ">
-
-                    {/* PERSON */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
 
                     <button
                         type="button"
                         onClick={() => openModal("person")}
                         className="
                             h-64 rounded-3xl
-                            bg-gradient-to-l
-                            from-blue-900 to-cyan-500
+                            bg-gradient-to-l from-blue-900 to-cyan-500
                             text-white shadow-2xl
-                            hover:scale-[1.02]
-                            transition duration-300
-                            flex flex-col
-                            justify-center items-center
-                            gap-5
+                            hover:scale-[1.02] transition duration-300
+                            flex flex-col justify-center items-center gap-5
                         "
                     >
-
                         <UserPlus size={78} />
 
                         <span className="text-2xl font-bold">
@@ -997,28 +754,20 @@ export default function Home() {
                         <span className="text-sm opacity-80">
                             ثبت و مدیریت اشخاص و گروه‌های پرسنلی
                         </span>
-
                     </button>
 
-
-                    {/* VEHICLE */}
 
                     <button
                         type="button"
                         onClick={() => openModal("vehicle")}
                         className="
                             h-64 rounded-3xl
-                            bg-gradient-to-l
-                            from-green-800 to-green-500
+                            bg-gradient-to-l from-green-800 to-green-500
                             text-white shadow-2xl
-                            hover:scale-[1.02]
-                            transition duration-300
-                            flex flex-col
-                            justify-center items-center
-                            gap-5
+                            hover:scale-[1.02] transition duration-300
+                            flex flex-col justify-center items-center gap-5
                         "
                     >
-
                         <Car size={78} />
 
                         <span className="text-2xl font-bold">
@@ -1028,28 +777,20 @@ export default function Home() {
                         <span className="text-sm opacity-80">
                             ثبت و مدیریت خودروها
                         </span>
-
                     </button>
 
-
-                    {/* EQUIPMENT */}
 
                     <button
                         type="button"
                         onClick={() => openModal("equipment")}
                         className="
                             h-64 rounded-3xl
-                            bg-gradient-to-l
-                            from-orange-700 to-orange-400
+                            bg-gradient-to-l from-orange-700 to-orange-400
                             text-white shadow-2xl
-                            hover:scale-[1.02]
-                            transition duration-300
-                            flex flex-col
-                            justify-center items-center
-                            gap-5
+                            hover:scale-[1.02] transition duration-300
+                            flex flex-col justify-center items-center gap-5
                         "
                     >
-
                         <Settings size={78} />
 
                         <span className="text-2xl font-bold">
@@ -1059,7 +800,6 @@ export default function Home() {
                         <span className="text-sm opacity-80">
                             ثبت و مدیریت تجهیزات
                         </span>
-
                     </button>
 
                 </div>
@@ -1067,33 +807,20 @@ export default function Home() {
 
                 {/* STATISTICS */}
 
-                <div className="
-                    grid grid-cols-1
-                    sm:grid-cols-3
-                    gap-5 mt-8
-                ">
-
-                    {/* PERSON COUNT */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mt-8">
 
                     <div className="
-                        bg-white rounded-2xl
-                        shadow p-5
+                        bg-white rounded-2xl shadow p-5
                         flex items-center justify-between
                     ">
-
                         <div>
-
                             <p className="text-gray-500 text-sm">
                                 اشخاص ثبت‌شده در این نشست
                             </p>
 
-                            <p className="
-                                text-3xl font-bold
-                                text-blue-900 mt-2
-                            ">
+                            <p className="text-3xl font-bold text-blue-900 mt-2">
                                 {persons.length}
                             </p>
-
                         </div>
 
                         <div className="
@@ -1101,35 +828,23 @@ export default function Home() {
                             bg-blue-100 text-blue-900
                             flex items-center justify-center
                         ">
-
                             <Users size={28} />
-
                         </div>
-
                     </div>
 
 
-                    {/* VEHICLE COUNT */}
-
                     <div className="
-                        bg-white rounded-2xl
-                        shadow p-5
+                        bg-white rounded-2xl shadow p-5
                         flex items-center justify-between
                     ">
-
                         <div>
-
                             <p className="text-gray-500 text-sm">
                                 خودروهای ثبت‌شده در این نشست
                             </p>
 
-                            <p className="
-                                text-3xl font-bold
-                                text-green-700 mt-2
-                            ">
+                            <p className="text-3xl font-bold text-green-700 mt-2">
                                 {vehicles.length}
                             </p>
-
                         </div>
 
                         <div className="
@@ -1137,35 +852,23 @@ export default function Home() {
                             bg-green-100 text-green-700
                             flex items-center justify-center
                         ">
-
                             <Car size={28} />
-
                         </div>
-
                     </div>
 
 
-                    {/* EQUIPMENT COUNT */}
-
                     <div className="
-                        bg-white rounded-2xl
-                        shadow p-5
+                        bg-white rounded-2xl shadow p-5
                         flex items-center justify-between
                     ">
-
                         <div>
-
                             <p className="text-gray-500 text-sm">
                                 تجهیزات ثبت‌شده در این نشست
                             </p>
 
-                            <p className="
-                                text-3xl font-bold
-                                text-orange-600 mt-2
-                            ">
+                            <p className="text-3xl font-bold text-orange-600 mt-2">
                                 {equipments.length}
                             </p>
-
                         </div>
 
                         <div className="
@@ -1173,11 +876,8 @@ export default function Home() {
                             bg-orange-100 text-orange-600
                             flex items-center justify-center
                         ">
-
                             <Settings size={28} />
-
                         </div>
-
                     </div>
 
                 </div>
@@ -1187,42 +887,27 @@ export default function Home() {
 
                 <div className="w-full mt-10">
 
-                    <div className="
-                        bg-white rounded-3xl
-                        shadow-lg overflow-hidden
-                    ">
+                    <div className="bg-white rounded-3xl shadow-lg overflow-hidden">
 
                         <div className="
                             p-6 border-b border-gray-100
-                            flex flex-col
-                            md:flex-row
-                            md:items-center
-                            md:justify-between
-                            gap-4
+                            flex flex-col md:flex-row
+                            md:items-center md:justify-between gap-4
                         ">
 
                             <div>
-
-                                <h2 className="
-                                    text-xl font-bold
-                                    text-blue-900
-                                ">
+                                <h2 className="text-xl font-bold text-blue-900">
                                     لیست اشخاص ثبت‌شده
                                 </h2>
 
-                                <p className="
-                                    text-gray-500
-                                    text-sm mt-1
-                                ">
+                                <p className="text-gray-500 text-sm mt-1">
                                     اشخاصی که در نشست فعلی ثبت شده‌اند
                                 </p>
-
                             </div>
 
                             <span className="
                                 px-4 py-2 rounded-xl
-                                bg-blue-50
-                                text-blue-900
+                                bg-blue-50 text-blue-900
                                 text-sm font-bold
                             ">
                                 {persons.length} نفر
@@ -1230,21 +915,16 @@ export default function Home() {
 
                         </div>
 
+
                         <div className="p-5">
 
                             {persons.length === 0 ? (
 
-                                <div className="
-                                    py-16 text-center
-                                    text-gray-500
-                                ">
+                                <div className="py-16 text-center text-gray-500">
 
                                     <Users
                                         size={42}
-                                        className="
-                                            mx-auto mb-4
-                                            opacity-40
-                                        "
+                                        className="mx-auto mb-4 opacity-40"
                                     />
 
                                     <p className="font-bold">
@@ -1263,6 +943,11 @@ export default function Home() {
                                 <PersonTable
                                     persons={persons}
                                     onSelect={handleSelectPerson}
+                                    onEdit={(person) => {
+                                        setSelectedPerson(person);
+                                        setModal("editPerson");
+                                    }}
+                                    onDelete={handleDeletePerson}
                                 />
 
                             )}
@@ -1278,31 +963,20 @@ export default function Home() {
 
                 <div className="w-full mt-8">
 
-                    <div className="
-                        bg-white rounded-3xl
-                        shadow-lg overflow-hidden
-                    ">
+                    <div className="bg-white rounded-3xl shadow-lg overflow-hidden">
 
                         <div className="
                             p-6 border-b border-gray-100
                             flex items-center justify-between
                         ">
-
                             <div>
-
-                                <h2 className="
-                                    text-xl font-bold
-                                    text-green-800
-                                ">
+                                <h2 className="text-xl font-bold text-green-800">
                                     خودروهای ثبت‌شده
                                 </h2>
 
-                                <p className="
-                                    text-gray-500 text-sm mt-1
-                                ">
+                                <p className="text-gray-500 text-sm mt-1">
                                     اطلاعات خودروهای ثبت‌شده در نشست فعلی
                                 </p>
-
                             </div>
 
                             <span className="
@@ -1312,17 +986,14 @@ export default function Home() {
                             ">
                                 {vehicles.length} خودرو
                             </span>
-
                         </div>
+
 
                         <div className="p-5">
 
                             {vehicles.length === 0 ? (
 
-                                <div className="
-                                    py-12 text-center text-gray-500
-                                ">
-
+                                <div className="py-12 text-center text-gray-500">
                                     <Car
                                         size={40}
                                         className="mx-auto mb-3 opacity-40"
@@ -1331,19 +1002,15 @@ export default function Home() {
                                     <p className="font-bold">
                                         هنوز خودرویی ثبت نشده است
                                     </p>
-
                                 </div>
 
                             ) : (
 
                                 <div className="overflow-x-auto">
 
-                                    <table className="
-                                        w-full text-sm text-right
-                                    ">
+                                    <table className="w-full text-sm text-right">
 
                                         <thead className="bg-gray-50">
-
                                             <tr>
                                                 <th className="p-3">ردیف</th>
                                                 <th className="p-3">نوع خودرو</th>
@@ -1352,21 +1019,14 @@ export default function Home() {
                                                 <th className="p-3">رنگ</th>
                                                 <th className="p-3">شناسه گروه</th>
                                             </tr>
-
                                         </thead>
 
                                         <tbody>
-
                                             {vehicles.map((vehicle, index) => (
-
                                                 <tr
-                                                    key={
-                                                        vehicle.id ??
-                                                        `vehicle-${index}`
-                                                    }
+                                                    key={vehicle.id ?? `vehicle-${index}`}
                                                     className="border-b hover:bg-gray-50"
                                                 >
-
                                                     <td className="p-3">
                                                         {index + 1}
                                                     </td>
@@ -1390,17 +1050,13 @@ export default function Home() {
                                                     <td className="p-3 text-xs">
                                                         {vehicle.group_uuid || "-"}
                                                     </td>
-
                                                 </tr>
-
                                             ))}
-
                                         </tbody>
 
                                     </table>
 
                                 </div>
-
                             )}
 
                         </div>
@@ -1414,31 +1070,20 @@ export default function Home() {
 
                 <div className="w-full mt-8 mb-10">
 
-                    <div className="
-                        bg-white rounded-3xl
-                        shadow-lg overflow-hidden
-                    ">
+                    <div className="bg-white rounded-3xl shadow-lg overflow-hidden">
 
                         <div className="
                             p-6 border-b border-gray-100
                             flex items-center justify-between
                         ">
-
                             <div>
-
-                                <h2 className="
-                                    text-xl font-bold
-                                    text-orange-700
-                                ">
+                                <h2 className="text-xl font-bold text-orange-700">
                                     تجهیزات ثبت‌شده
                                 </h2>
 
-                                <p className="
-                                    text-gray-500 text-sm mt-1
-                                ">
+                                <p className="text-gray-500 text-sm mt-1">
                                     اطلاعات تجهیزات ثبت‌شده در نشست فعلی
                                 </p>
-
                             </div>
 
                             <span className="
@@ -1448,17 +1093,14 @@ export default function Home() {
                             ">
                                 {equipments.length} تجهیز
                             </span>
-
                         </div>
+
 
                         <div className="p-5">
 
                             {equipments.length === 0 ? (
 
-                                <div className="
-                                    py-12 text-center text-gray-500
-                                ">
-
+                                <div className="py-12 text-center text-gray-500">
                                     <Settings
                                         size={40}
                                         className="mx-auto mb-3 opacity-40"
@@ -1467,19 +1109,15 @@ export default function Home() {
                                     <p className="font-bold">
                                         هنوز تجهیزی ثبت نشده است
                                     </p>
-
                                 </div>
 
                             ) : (
 
                                 <div className="overflow-x-auto">
 
-                                    <table className="
-                                        w-full text-sm text-right
-                                    ">
+                                    <table className="w-full text-sm text-right">
 
                                         <thead className="bg-gray-50">
-
                                             <tr>
                                                 <th className="p-3">ردیف</th>
                                                 <th className="p-3">عنوان تجهیز</th>
@@ -1487,21 +1125,14 @@ export default function Home() {
                                                 <th className="p-3">توضیحات</th>
                                                 <th className="p-3">گروه</th>
                                             </tr>
-
                                         </thead>
 
                                         <tbody>
-
                                             {equipments.map((equipment, index) => (
-
                                                 <tr
-                                                    key={
-                                                        equipment.id ??
-                                                        `equipment-${index}`
-                                                    }
+                                                    key={equipment.id ?? `equipment-${index}`}
                                                     className="border-b hover:bg-gray-50"
                                                 >
-
                                                     <td className="p-3">
                                                         {index + 1}
                                                     </td>
@@ -1521,17 +1152,13 @@ export default function Home() {
                                                     <td className="p-3 text-xs">
                                                         {equipment.group_uuid || "-"}
                                                     </td>
-
                                                 </tr>
-
                                             ))}
-
                                         </tbody>
 
                                     </table>
 
                                 </div>
-
                             )}
 
                         </div>
@@ -1544,25 +1171,44 @@ export default function Home() {
 
 
             {/* =====================================================
-                PERSON MODAL
+                PERSON CREATE MODAL
             ===================================================== */}
 
             {modal === "person" && (
-
                 <Modal
                     title="ثبت مشخصات شخص"
                     onClose={closeModal}
                 >
-
                     <PersonForm
                         onFinish={finishPerson}
                         selectedGroup={selectedGroup}
                         onGroupSelect={setSelectedGroup}
                         onSearchGroup={handleSearchGroup}
                     />
-
                 </Modal>
+            )}
 
+
+            {/* =====================================================
+                PERSON EDIT MODAL
+            ===================================================== */}
+
+            {modal === "editPerson" && selectedPerson && (
+                <Modal
+                    title="ویرایش مشخصات شخص"
+                    onClose={closeModal}
+                >
+                    <PersonForm
+                        key={`edit-person-${selectedPerson.id}`}
+                        initialData={selectedPerson}
+                        person={selectedPerson}
+                        isEdit={true}
+                        onFinish={finishPersonUpdate}
+                        selectedGroup={selectedGroup}
+                        onGroupSelect={setSelectedGroup}
+                        onSearchGroup={handleSearchGroup}
+                    />
+                </Modal>
             )}
 
 
@@ -1571,21 +1217,17 @@ export default function Home() {
             ===================================================== */}
 
             {modal === "vehicle" && (
-
                 <Modal
                     title="ثبت اطلاعات خودرو"
                     onClose={closeModal}
                 >
-
                     <VehicleForm
                         onFinish={finishVehicle}
                         onSearchGroup={handleSearchGroup}
                         groupUuid={selectedGroup?.group_uuid || ""}
                         groupMembers={selectedGroup?.persons || []}
                     />
-
                 </Modal>
-
             )}
 
 
@@ -1594,25 +1236,19 @@ export default function Home() {
             ===================================================== */}
 
             {modal === "equipment" && (
-
                 <Modal
                     title="ثبت تجهیزات"
                     onClose={closeModal}
                 >
-
                     <EquipmentForm
                         onFinish={finishEquipment}
                         onSearchGroup={handleSearchGroup}
                         groupUuid={selectedGroup?.group_uuid || ""}
                         groupMembers={selectedGroup?.persons || []}
                     />
-
                 </Modal>
-
             )}
 
         </div>
-
     );
-
 }

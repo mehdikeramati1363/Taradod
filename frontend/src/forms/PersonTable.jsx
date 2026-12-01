@@ -7,7 +7,9 @@ import {
     Crown,
     X,
     Eye,
-    Copy
+    Copy,
+    Pencil,
+    Trash2
 } from "lucide-react";
 
 
@@ -25,48 +27,51 @@ const DEFAULT_PHOTO = "/default-user.png";
 // ساخت آدرس تصویر شخص
 // =====================================================
 
-function getPhotoUrl(person) {
 
+function getPhotoUrl(person) {
     if (!person) {
         return DEFAULT_PHOTO;
     }
 
-    const image = person.documents?.find((doc) => {
+    // بررسی عکس پرسنلی
+    const personalPhoto = person.personal_photo;
 
+    if (typeof personalPhoto === "string" && personalPhoto) {
+        if (personalPhoto.startsWith("http")) {
+            return personalPhoto;
+        }
+
+        return `${SERVER_URL}/${personalPhoto.replace(/^\/+/, "")}`;
+    }
+
+    // بررسی عکس در documents
+    const image = person.documents?.find((doc) => {
         const fileType = doc.file_type || doc.mimetype || "";
 
         return (
             fileType.startsWith("image/") &&
             doc.file_path
         );
-
     });
 
-    // در صورت نبود تصویر
-    if (!image) {
-
-        if (person.photo) {
-
-            if (person.photo.startsWith("http")) {
-                return person.photo;
-            }
-
-            return `${SERVER_URL}/${person.photo.replace(/^\/+/, "")}`;
-
+    if (image) {
+        if (image.file_path.startsWith("http")) {
+            return image.file_path;
         }
 
-        return DEFAULT_PHOTO;
-
+        return `${SERVER_URL}/${image.file_path.replace(/^\/+/, "")}`;
     }
 
-    // تصویر با آدرس کامل
-    if (image.file_path.startsWith("http")) {
-        return image.file_path;
+    // بررسی فیلد photo
+    if (person.photo) {
+        if (person.photo.startsWith("http")) {
+            return person.photo;
+        }
+
+        return `${SERVER_URL}/${person.photo.replace(/^\/+/, "")}`;
     }
 
-    // ساخت آدرس تصویر از مسیر ذخیره‌شده
-    return `${SERVER_URL}/${image.file_path.replace(/^\/+/, "")}`;
-
+    return DEFAULT_PHOTO;
 }
 
 
@@ -97,7 +102,9 @@ export default function PersonTable({
 
     persons = [],
 
-    onSelect
+    onSelect,
+     onEdit,
+    onDelete
 
 }) {
 
@@ -614,40 +621,75 @@ export default function PersonTable({
 
                                         {/* عملیات */}
 
-                                        <td className="p-3">
+                                     {/* عملیات */}
 
-                                            <button
-                                                type="button"
-                                                onClick={(event) => {
+<td className="p-3">
 
-                                                    event.stopPropagation();
+    <div className="flex items-center gap-2">
 
-                                                    setDetailPerson(person);
+        {/* مشاهده پرونده */}
+        <button
+            type="button"
+            title="مشاهده پرونده"
+            onClick={(event) => {
+                event.stopPropagation();
+                setDetailPerson(person);
+            }}
+            className="
+                flex items-center gap-1
+                px-3 py-2 rounded-lg
+                bg-blue-50 text-blue-700
+                hover:bg-blue-100
+                transition text-sm
+            "
+        >
+            <Eye size={16} />
+            مشاهده
+        </button>
 
-                                                }}
-                                                className="
-                                                    flex
-                                                    items-center
-                                                    gap-2
-                                                    px-3
-                                                    py-2
-                                                    rounded-lg
-                                                    bg-blue-50
-                                                    text-blue-700
-                                                    hover:bg-blue-100
-                                                    transition
-                                                    text-sm
-                                                    whitespace-nowrap
-                                                "
-                                            >
+        {/* ویرایش */}
+        <button
+            type="button"
+            title="ویرایش شخص"
+            onClick={(event) => {
+                event.stopPropagation();
+                onEdit?.(person);
+            }}
+            className="
+                flex items-center gap-1
+                px-3 py-2 rounded-lg
+                bg-amber-50 text-amber-700
+                hover:bg-amber-100
+                transition text-sm
+            "
+        >
+            <Pencil size={16} />
+            ویرایش
+        </button>
 
-                                                <Eye size={16} />
+        {/* حذف */}
+        <button
+            type="button"
+            title="حذف شخص"
+            onClick={(event) => {
+                event.stopPropagation();
+                onDelete?.(person);
+            }}
+            className="
+                flex items-center gap-1
+                px-3 py-2 rounded-lg
+                bg-red-50 text-red-700
+                hover:bg-red-100
+                transition text-sm
+            "
+        >
+            <Trash2 size={16} />
+            حذف
+        </button>
 
-                                                پرونده
+    </div>
 
-                                            </button>
-
-                                        </td>
+</td>
 
                                     </tr>
 
