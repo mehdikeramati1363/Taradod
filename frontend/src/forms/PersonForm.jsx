@@ -392,18 +392,7 @@ export default function PersonForm({ onFinish }) {
     };
 
 
-    // =================================================
-    // ساخت FormData
-    //
-    // بدون request_id
-    // بدون group_uuid
-    //
-    // فایل‌ها:
-    // persons[0][personal_photo]
-    // persons[0][national_front]
-    //
-    // اطلاعات:
-    // persons = JSON
+  
     // =================================================
 
     const prepareFormData = () => {

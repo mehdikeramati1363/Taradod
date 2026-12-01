@@ -1,4 +1,5 @@
 
+'use strict';
 
 const multer = require("multer");
 const path = require("path");
@@ -6,24 +7,50 @@ const fs = require("fs");
 const { randomUUID } = require("crypto");
 
 // ======================================
-// مسیر پوشه‌های ذخیره تصاویر
+// مسیر پوشه‌های ذخیره فایل‌ها
 // ======================================
 
-const personnelDir = path.join(
-    process.cwd(),
-    "uploads",
-    "personnel"
-);
+const uploadRoot = path.join(process.cwd(), "uploads");
 
-const vehicleDir = path.join(
-    process.cwd(),
-    "uploads",
-    "vehicles"
-);
+const personnelDir = path.join(uploadRoot, "personnel");
+const vehicleDir = path.join(uploadRoot, "vehicles");
 
 // ایجاد خودکار پوشه‌ها
 fs.mkdirSync(personnelDir, { recursive: true });
 fs.mkdirSync(vehicleDir, { recursive: true });
+
+// ======================================
+// شناسایی فیلدهای مجاز
+// ======================================
+
+const isPersonnelFile = (fieldname) => {
+    // مدارک همه اعضای گروه:
+    // persons[0][personal_photo]
+    // persons[0][national_front]
+    // persons[1][birth_page1]
+    const match = fieldname.match(
+        /^persons\[(\d+)\]\[([a-z_]+)\]$/
+    );
+
+    if (!match) return false;
+
+    const allowedFields = [
+        "personal_photo",
+        "national_front",
+        "national_back",
+        "birth_page1",
+        "birth_page2",
+        "birth_description",
+        "passport",
+        "driving_license"
+    ];
+
+    return allowedFields.includes(match[2]);
+};
+
+const isVehiclePhoto = (fieldname) => {
+    return /^vehicles\[\d+\]\[photo\]$/.test(fieldname);
+};
 
 // ======================================
 // تنظیم محل ذخیره فایل‌ها
@@ -33,23 +60,19 @@ const storage = multer.diskStorage({
 
     destination: (req, file, cb) => {
 
-        // تصویر خودرو: vehicles[0][photo]
-        const isVehiclePhoto =
-            /^vehicles\[\d+\]\[photo\]$/.test(file.fieldname);
-
-        // تصویر پرسنل: persons[0][personal_photo]
-        const isPersonnelPhoto =
-            /^persons\[\d+\]\[personal_photo\]$/.test(file.fieldname);
-
-        if (isVehiclePhoto) {
-            return cb(null, vehicleDir);
+        if (isPersonnelFile(file.fieldname)) {
+            return cb(null, personnelDir);
         }
 
         if (
-            isPersonnelPhoto ||
-            file.fieldname === "personal_photo"
+            file.fieldname === "personal_photo" ||
+            file.fieldname === "photo"
         ) {
             return cb(null, personnelDir);
+        }
+
+        if (isVehiclePhoto(file.fieldname)) {
+            return cb(null, vehicleDir);
         }
 
         return cb(
@@ -61,7 +84,7 @@ const storage = multer.diskStorage({
 
         const ext = path.extname(file.originalname).toLowerCase();
 
-        cb(null, randomUUID() + ext);
+        cb(null, `${randomUUID()}${ext}`);
     }
 });
 
@@ -74,14 +97,17 @@ const fileFilter = (req, file, cb) => {
     const allowedTypes = [
         "image/jpeg",
         "image/png",
-        "image/webp"
+        "image/webp",
+        "application/pdf"
     ];
 
     if (allowedTypes.includes(file.mimetype)) {
         return cb(null, true);
     }
 
-    cb(new Error("فرمت تصویر مجاز نیست."));
+    return cb(
+        new Error("فرمت فایل مجاز نیست. فقط JPG، PNG، WEBP و PDF قابل قبول هستند.")
+    );
 };
 
 // ======================================

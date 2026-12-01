@@ -1,10 +1,8 @@
 
-import { useState } from "react";
-
+import { useState, useEffect, useCallback } from "react";
 import api from "../services/api";
 
 import Sidebar from "../components/Sidebar";
-import Header from "../components/Header";
 import Modal from "../components/Modal";
 
 import PersonTable from "../forms/PersonTable";
@@ -18,9 +16,12 @@ import {
     Settings,
     Users,
     AlertCircle,
-    CheckCircle2
+    CheckCircle2,
+    Search,
+    RefreshCw,
+    FileText,
+    LayoutDashboard
 } from "lucide-react";
-
 
 // =====================================================
 // HELPERS
@@ -41,30 +42,39 @@ const extractRecords = (response, key) => {
     return [];
 };
 
-
 const appendUnique = (previous, incoming) => {
-    const existingIds = new Set(
-        previous
-            .filter(item => item.id != null)
-            .map(item => String(item.id))
-    );
+    const map = new Map();
 
-    const newRecords = incoming.filter(item => {
-        if (!item || typeof item !== "object") return false;
-        if (item.id == null) return true;
+    [...previous, ...incoming].forEach((item, index) => {
+        if (!item || typeof item !== "object") return;
 
-        return !existingIds.has(String(item.id));
+        const key = item.id != null
+            ? String(item.id)
+            : `new-${index}`;
+
+        map.set(key, {
+            ...(map.get(key) || {}),
+            ...item
+        });
     });
 
-    return [...previous, ...newRecords];
+    return Array.from(map.values());
 };
-
 
 const removeFileObjects = (item) => {
     const { photo, personal_photo, ...rest } = item;
     return rest;
 };
 
+const formatDate = (date) => {
+    if (!date) return "-";
+
+    const value = new Date(date);
+
+    if (Number.isNaN(value.getTime())) return "-";
+
+    return value.toLocaleString("fa-IR");
+};
 
 // =====================================================
 // HOME
@@ -72,30 +82,84 @@ const removeFileObjects = (item) => {
 
 export default function Home() {
 
-    // =====================================================
-    // 1. STATE MANAGEMENT
-    // =====================================================
+    // -------------------------------------------------
+    // STATE
+    // -------------------------------------------------
 
     const [persons, setPersons] = useState([]);
     const [vehicles, setVehicles] = useState([]);
     const [equipments, setEquipments] = useState([]);
+
+    const [activeSection, setActiveSection] = useState("dashboard");
 
     const [modal, setModal] = useState(null);
 
     const [selectedPerson, setSelectedPerson] = useState(null);
     const [selectedGroup, setSelectedGroup] = useState(null);
 
+    const [searchText, setSearchText] = useState("");
+
+    const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
+
     const [lastUpdate, setLastUpdate] = useState(null);
 
+    // -------------------------------------------------
+    // LOAD ALL DATA FROM DATABASE
+    // -------------------------------------------------
 
-    // =====================================================
-    // 2. SEARCH GROUP
-    // GET /api/groups/search?q=...
-    // =====================================================
+    const loadAllData = useCallback(async () => {
+        setLoading(true);
+        setError("");
+
+        const results = await Promise.allSettled([
+            api.get("/persons"),
+            api.get("/vehicles"),
+            api.get("/equipments")
+        ]);
+
+        const errors = [];
+
+        if (results[0].status === "fulfilled") {
+            setPersons(extractRecords(results[0].value, "persons"));
+        } else {
+            console.error("LOAD PERSONS ERROR:", results[0].reason);
+            errors.push("پرسنل");
+        }
+
+        if (results[1].status === "fulfilled") {
+            setVehicles(extractRecords(results[1].value, "vehicles"));
+        } else {
+            console.error("LOAD VEHICLES ERROR:", results[1].reason);
+            errors.push("خودروها");
+        }
+
+        if (results[2].status === "fulfilled") {
+            setEquipments(extractRecords(results[2].value, "equipments"));
+        } else {
+            console.error("LOAD EQUIPMENTS ERROR:", results[2].reason);
+            errors.push("تجهیزات");
+        }
+
+        if (errors.length) {
+            setError(
+                `دریافت اطلاعات این بخش‌ها ناموفق بود: ${errors.join("، ")}. مسیرهای GET بک‌اند را بررسی کنید.`
+            );
+        }
+
+        setLastUpdate(new Date());
+        setLoading(false);
+    }, []);
+
+    useEffect(() => {
+        loadAllData();
+    }, [loadAllData]);
+
+    // -------------------------------------------------
+    // SEARCH GROUP
+    // -------------------------------------------------
 
     const handleSearchGroup = async (query) => {
-
         const searchText = String(query || "").trim();
 
         if (!searchText) {
@@ -103,19 +167,14 @@ export default function Home() {
         }
 
         try {
-
             const response = await api.get("/groups/search", {
                 params: { q: searchText }
             });
 
             const payload = response.data;
 
-            console.log("GROUP SEARCH RESPONSE:", payload);
-
             if (payload?.success === false) {
-                throw new Error(
-                    payload.message || "خطا در جست‌وجوی گروه"
-                );
+                throw new Error(payload.message || "خطا در جست‌وجوی گروه");
             }
 
             const groups = Array.isArray(payload?.data)
@@ -131,9 +190,7 @@ export default function Home() {
             }
 
             if (groups.length > 1) {
-                throw new Error(
-                    "چند گروه پیدا شد؛ لطفاً شناسه دقیق گروه را وارد کنید."
-                );
+                throw new Error("چند گروه پیدا شد؛ شناسه دقیق گروه را وارد کنید.");
             }
 
             const group = groups[0];
@@ -154,11 +211,7 @@ export default function Home() {
             return normalizedGroup;
 
         } catch (err) {
-
-            console.error(
-                "GROUP SEARCH ERROR:",
-                err.response?.data || err
-            );
+            console.error("GROUP SEARCH ERROR:", err.response?.data || err);
 
             throw new Error(
                 err.response?.data?.message ||
@@ -168,76 +221,47 @@ export default function Home() {
         }
     };
 
-
-    // =====================================================
-    // 3. FINISH PERSON FORM
-    // POST /api/persons
-    // =====================================================
+    // -------------------------------------------------
+    // FINISH PERSON
+    // -------------------------------------------------
 
     const finishPerson = async (createdPersons) => {
-
         try {
-
-            console.log("PERSON FORM SUBMITTED:", createdPersons);
-
-            const savedPersons = extractRecords(
-                createdPersons,
-                "persons"
-            );
+            const savedPersons = extractRecords(createdPersons, "persons");
 
             if (savedPersons.length === 0) {
-                throw new Error(
-                    "ثبت انجام شده است، اما اطلاعات اشخاص از پاسخ Backend دریافت نشد."
-                );
+                throw new Error("اطلاعات اشخاص از پاسخ سرور دریافت نشد.");
             }
 
-            setPersons(previous =>
-                appendUnique(previous, savedPersons)
-            );
+            setPersons(previous => appendUnique(previous, savedPersons));
 
             setLastUpdate(new Date());
-
-            console.log("NEW PERSONS ADDED:", savedPersons);
-
             setModal(null);
             setSelectedPerson(null);
             setSelectedGroup(null);
 
+            setActiveSection("persons");
+
+            await loadAllData();
+
         } catch (err) {
-
             console.error("FINISH PERSON ERROR:", err);
-
             alert(err.message || "خطا در نمایش اشخاص ثبت‌شده");
-
             throw err;
         }
     };
 
-
-    // =====================================================
-    // 4. UPDATE PERSON
-    // اتصال نهایی به PersonForm و Backend پس از بررسی آن‌ها
-    // =====================================================
+    // -------------------------------------------------
+    // UPDATE PERSON
+    // توجه: درخواست PUT/PATCH باید در PersonForm انجام شود.
+    // -------------------------------------------------
 
     const finishPersonUpdate = async (updatedPerson) => {
-
         try {
-
-            if (!selectedPerson?.id) {
-                throw new Error("شخصی برای ویرایش انتخاب نشده است.");
-            }
-
-            // این تابع در صورتی قابل استفاده است که PersonForm
-            // اطلاعات به‌روزشده را به onFinish تحویل دهد.
-            const saved = extractRecords(
-                updatedPerson,
-                "persons"
-            )[0];
+            const saved = extractRecords(updatedPerson, "persons")[0];
 
             if (!saved?.id) {
-                throw new Error(
-                    "پاسخ ویرایش شامل اطلاعات شخص به‌روزشده نیست."
-                );
+                throw new Error("اطلاعات شخص به‌روزشده معتبر نیست.");
             }
 
             setPersons(previous =>
@@ -253,30 +277,22 @@ export default function Home() {
             setModal(null);
             setLastUpdate(new Date());
 
-            alert("اطلاعات شخص با موفقیت به‌روزرسانی شد.");
+            await loadAllData();
+
+            alert("اطلاعات شخص به‌روزرسانی شد.");
 
         } catch (err) {
-
             console.error("UPDATE PERSON ERROR:", err);
-
-            alert(
-                err.response?.data?.message ||
-                err.message ||
-                "خطا در ویرایش اطلاعات شخص"
-            );
-
+            alert(err.message || "خطا در ویرایش شخص");
             throw err;
         }
     };
 
-
-    // =====================================================
-    // 5. DELETE PERSON
-    // DELETE /api/persons/:id
-    // =====================================================
+    // -------------------------------------------------
+    // DELETE PERSON
+    // -------------------------------------------------
 
     const handleDeletePerson = async (person) => {
-
         if (!person?.id) {
             alert("شناسه شخص معتبر نیست.");
             return;
@@ -287,36 +303,22 @@ export default function Home() {
             person.last_name
         ].filter(Boolean).join(" ");
 
-        const confirmed = window.confirm(
-            `آیا از حذف ${fullName || "این شخص"} اطمینان دارید؟`
-        );
-
-        if (!confirmed) return;
+        if (!window.confirm(`آیا از حذف ${fullName || "این شخص"} اطمینان دارید؟`)) {
+            return;
+        }
 
         try {
-
-            console.log("DELETE PERSON ID:", person.id);
-
-            const response = await api.delete(
-                `/persons/${person.id}`
-            );
+            const response = await api.delete(`/persons/${person.id}`);
 
             if (response.data?.success === false) {
-                throw new Error(
-                    response.data.message || "حذف شخص ناموفق بود."
-                );
+                throw new Error(response.data.message || "حذف ناموفق بود.");
             }
 
             setPersons(previous =>
-                previous.filter(item =>
-                    String(item.id) !== String(person.id)
-                )
+                previous.filter(item => String(item.id) !== String(person.id))
             );
 
-            if (
-                selectedPerson &&
-                String(selectedPerson.id) === String(person.id)
-            ) {
+            if (String(selectedPerson?.id) === String(person.id)) {
                 setSelectedPerson(null);
                 setModal(null);
             }
@@ -326,11 +328,7 @@ export default function Home() {
             alert("شخص با موفقیت حذف شد.");
 
         } catch (err) {
-
-            console.error(
-                "DELETE PERSON ERROR:",
-                err.response?.data || err
-            );
+            console.error("DELETE PERSON ERROR:", err);
 
             alert(
                 err.response?.data?.message ||
@@ -340,16 +338,12 @@ export default function Home() {
         }
     };
 
-
-    // =====================================================
-    // 6. FINISH VEHICLE FORM
-    // POST /api/vehicles
-    // =====================================================
+    // -------------------------------------------------
+    // FINISH VEHICLE
+    // -------------------------------------------------
 
     const finishVehicle = async (vehiclesData, groupFromForm) => {
-
         try {
-
             const group = groupFromForm || selectedGroup;
 
             if (!group?.group_uuid) {
@@ -357,7 +351,7 @@ export default function Home() {
             }
 
             if (!Array.isArray(vehiclesData) || vehiclesData.length === 0) {
-                throw new Error("اطلاعات خودرویی برای ثبت ارسال نشده است.");
+                throw new Error("اطلاعات خودرو ارسال نشده است.");
             }
 
             const formData = new FormData();
@@ -365,44 +359,23 @@ export default function Home() {
             formData.append("group_uuid", group.group_uuid);
 
             const vehiclePayload = vehiclesData.map((vehicle, index) => {
-
                 if (!vehicle.type?.trim()) {
-                    throw new Error(
-                        `نوع خودروی شماره ${index + 1} مشخص نشده است.`
-                    );
+                    throw new Error(`نوع خودروی شماره ${index + 1} مشخص نیست.`);
                 }
 
                 if (!vehicle.plate?.trim()) {
-                    throw new Error(
-                        `پلاک خودروی شماره ${index + 1} مشخص نشده است.`
-                    );
-                }
-
-                if (
-                    vehicle.assignment_type === "person" &&
-                    (
-                        !vehicle.assigned_person_id ||
-                        !Number.isSafeInteger(
-                            Number(vehicle.assigned_person_id)
-                        )
-                    )
-                ) {
-                    throw new Error(
-                        `شخص مسئول خودروی شماره ${index + 1} معتبر نیست.`
-                    );
+                    throw new Error(`پلاک خودروی شماره ${index + 1} مشخص نیست.`);
                 }
 
                 if (vehicle.assignment_type === "person") {
-
                     const personExists = group.persons?.some(
                         person =>
-                            Number(person.id) ===
-                            Number(vehicle.assigned_person_id)
+                            Number(person.id) === Number(vehicle.assigned_person_id)
                     );
 
                     if (!personExists) {
                         throw new Error(
-                            `شخص انتخاب‌شده برای خودروی شماره ${index + 1} عضو این گروه نیست.`
+                            `شخص مسئول خودروی شماره ${index + 1} عضو این گروه نیست.`
                         );
                     }
                 }
@@ -422,87 +395,56 @@ export default function Home() {
                 };
             });
 
-            formData.append(
-                "vehicles",
-                JSON.stringify(vehiclePayload)
-            );
+            formData.append("vehicles", JSON.stringify(vehiclePayload));
 
             vehiclesData.forEach((vehicle, index) => {
                 if (vehicle.photo instanceof File) {
-                    formData.append(
-                        `vehicles[${index}][photo]`,
-                        vehicle.photo
-                    );
+                    formData.append(`vehicles[${index}][photo]`, vehicle.photo);
                 }
             });
 
-            console.log("VEHICLE PAYLOAD:", vehiclePayload);
+            const response = await api.post("/vehicles", formData);
 
-            const response = await api.post(
-                "/vehicles",
-                formData
-            );
-
-            console.log("VEHICLE STORE RESPONSE:", response.data);
-
-            if (!response.data?.success) {
-                throw new Error(
-                    response.data?.message || "ثبت خودروها ناموفق بود."
-                );
+            if (response.data?.success === false) {
+                throw new Error(response.data.message || "ثبت خودرو ناموفق بود.");
             }
 
-            let savedVehicles = extractRecords(
-                response.data,
-                "vehicles"
-            );
+            const saved = extractRecords(response.data, "vehicles");
 
-            if (savedVehicles.length === 0) {
-                savedVehicles = vehiclesData.map((vehicle, index) => ({
-                    ...removeFileObjects(vehicle),
-                    ...vehiclePayload[index],
-                    photoPreview: vehicle.photoPreview || null
-                }));
+            if (saved.length) {
+                setVehicles(previous => appendUnique(previous, saved));
             }
-
-            setVehicles(previous =>
-                appendUnique(previous, savedVehicles)
-            );
 
             setLastUpdate(new Date());
             setModal(null);
             setSelectedGroup(null);
+            setActiveSection("vehicles");
+
+            await loadAllData();
 
             alert("خودروها با موفقیت ثبت شدند.");
 
             return response.data;
 
         } catch (err) {
-
-            console.error(
-                "VEHICLE REGISTRATION ERROR:",
-                err.response?.data || err
-            );
+            console.error("VEHICLE REGISTRATION ERROR:", err.response?.data || err);
 
             alert(
                 err.response?.data?.message ||
                 err.message ||
-                "خطا در ثبت اطلاعات خودرو."
+                "خطا در ثبت خودرو"
             );
 
             throw err;
         }
     };
 
-
-    // =====================================================
-    // 7. FINISH EQUIPMENT FORM
-    // POST /api/equipments
-    // =====================================================
+    // -------------------------------------------------
+    // FINISH EQUIPMENT
+    // -------------------------------------------------
 
     const finishEquipment = async (data, group) => {
-
         try {
-
             const selected = group || selectedGroup;
 
             if (!selected?.group_uuid) {
@@ -515,43 +457,27 @@ export default function Home() {
 
             const formData = new FormData();
 
-            formData.append(
-                "group_uuid",
-                selected.group_uuid
-            );
+            formData.append("group_uuid", selected.group_uuid);
 
             let photoIndex = 0;
 
             const equipmentPayload = data.map((item, index) => {
-
-                const title = String(
-                    item.title || item.name || ""
-                ).trim();
-
+                const title = String(item.title || item.name || "").trim();
                 const quantity = Number(item.quantity);
 
                 if (!title) {
-                    throw new Error(
-                        `عنوان تجهیز شماره ${index + 1} الزامی است.`
-                    );
+                    throw new Error(`عنوان تجهیز شماره ${index + 1} الزامی است.`);
                 }
 
                 if (!Number.isInteger(quantity) || quantity < 1) {
-                    throw new Error(
-                        `تعداد تجهیز شماره ${index + 1} معتبر نیست.`
-                    );
+                    throw new Error(`تعداد تجهیز شماره ${index + 1} معتبر نیست.`);
                 }
 
                 let currentPhotoIndex = null;
 
                 if (item.photo instanceof File) {
-
                     currentPhotoIndex = photoIndex++;
-
-                    formData.append(
-                        "photos",
-                        item.photo
-                    );
+                    formData.append("photos", item.photo);
                 }
 
                 return {
@@ -564,57 +490,33 @@ export default function Home() {
                 };
             });
 
-            formData.append(
-                "equipments",
-                JSON.stringify(equipmentPayload)
-            );
+            formData.append("equipments", JSON.stringify(equipmentPayload));
 
-            console.log("EQUIPMENT PAYLOAD:", equipmentPayload);
+            const response = await api.post("/equipments", formData);
 
-            const response = await api.post(
-                "/equipments",
-                formData
-            );
-
-            console.log("EQUIPMENT STORE RESPONSE:", response.data);
-
-            if (!response.data?.success) {
-                throw new Error(
-                    response.data?.message || "ثبت تجهیزات ناموفق بود."
-                );
+            if (response.data?.success === false) {
+                throw new Error(response.data.message || "ثبت تجهیزات ناموفق بود.");
             }
 
-            let savedEquipments = extractRecords(
-                response.data,
-                "equipments"
-            );
+            const saved = extractRecords(response.data, "equipments");
 
-            if (savedEquipments.length === 0) {
-                savedEquipments = data.map((item, index) => ({
-                    ...removeFileObjects(item),
-                    ...equipmentPayload[index],
-                    photoPreview: item.photoPreview || null
-                }));
+            if (saved.length) {
+                setEquipments(previous => appendUnique(previous, saved));
             }
-
-            setEquipments(previous =>
-                appendUnique(previous, savedEquipments)
-            );
 
             setLastUpdate(new Date());
             setModal(null);
             setSelectedGroup(null);
+            setActiveSection("equipments");
 
-            alert("تجهیزات و تصاویر با موفقیت ثبت شدند.");
+            await loadAllData();
+
+            alert("تجهیزات با موفقیت ثبت شدند.");
 
             return response.data;
 
         } catch (err) {
-
-            console.error(
-                "SAVE EQUIPMENT ERROR:",
-                err.response?.data || err
-            );
+            console.error("SAVE EQUIPMENT ERROR:", err.response?.data || err);
 
             alert(
                 err.response?.data?.message ||
@@ -626,32 +528,20 @@ export default function Home() {
         }
     };
 
-
-    // =====================================================
-    // 8. SELECT PERSON
-    // =====================================================
+    // -------------------------------------------------
+    // COMMON ACTIONS
+    // -------------------------------------------------
 
     const handleSelectPerson = (person) => {
-        console.log("SELECTED PERSON:", person);
         setSelectedPerson(person);
     };
 
-
-    // =====================================================
-    // 9. OPEN MODAL
-    // =====================================================
-
     const openModal = (type) => {
         setSelectedPerson(null);
-        setError("");
         setSelectedGroup(null);
+        setError("");
         setModal(type);
     };
-
-
-    // =====================================================
-    // 10. CLOSE MODAL
-    // =====================================================
 
     const closeModal = () => {
         setModal(null);
@@ -660,288 +550,366 @@ export default function Home() {
         setError("");
     };
 
+    // -------------------------------------------------
+    // FILTER DATA
+    // -------------------------------------------------
 
-    // =====================================================
-    // 11. LAST UPDATE
-    // =====================================================
+    const search = searchText.trim().toLowerCase();
 
-    const formattedLastUpdate = lastUpdate
-        ? lastUpdate.toLocaleTimeString("fa-IR")
-        : "هنوز اطلاعاتی ثبت نشده";
+    const filteredPersons = persons.filter(person =>
+        [
+            person.first_name,
+            person.last_name,
+            person.national_code,
+            person.mobile,
+            person.group_uuid
+        ].some(value => String(value || "").toLowerCase().includes(search))
+    );
 
+    const filteredVehicles = vehicles.filter(vehicle =>
+        [
+            vehicle.car_type,
+            vehicle.type,
+            vehicle.plate,
+            vehicle.model,
+            vehicle.color,
+            vehicle.group_uuid
+        ].some(value => String(value || "").toLowerCase().includes(search))
+    );
 
-    // =====================================================
-    // 12. UI
-    // =====================================================
+    const filteredEquipments = equipments.filter(item =>
+        [
+            item.title,
+            item.name,
+            item.description,
+            item.group_uuid
+        ].some(value => String(value || "").toLowerCase().includes(search))
+    );
+
+    // -------------------------------------------------
+    // PAGE TITLES
+    // -------------------------------------------------
+
+    const pageInfo = {
+        dashboard: {
+            title: "داشبورد مدیریت",
+            subtitle: "خلاصه وضعیت اطلاعات سامانه"
+        },
+        persons: {
+            title: "مدیریت پرسنل",
+            subtitle: "فهرست کامل اشخاص ثبت‌شده"
+        },
+        vehicles: {
+            title: "مدیریت خودروها",
+            subtitle: "فهرست کامل خودروهای ثبت‌شده"
+        },
+        equipments: {
+            title: "مدیریت تجهیزات",
+            subtitle: "فهرست کامل تجهیزات ثبت‌شده"
+        },
+        documents: {
+            title: "مدیریت مدارک",
+            subtitle: "مدارک ثبت‌شده برای پرسنل"
+        }
+    };
+
+    const currentPage = pageInfo[activeSection] || pageInfo.dashboard;
+
+    // -------------------------------------------------
+    // DOCUMENTS
+    // -------------------------------------------------
+
+    const allDocuments = persons.flatMap(person =>
+        (Array.isArray(person.documents) ? person.documents : []).map(document => ({
+            ...document,
+            personName: `${person.first_name || ""} ${person.last_name || ""}`.trim()
+        }))
+    );
+
+    const filteredDocuments = allDocuments.filter(document =>
+        [
+            document.personName,
+            document.file_name,
+            document.file_type,
+            document.file_path
+        ].some(value => String(value || "").toLowerCase().includes(search))
+    );
+
+    // =================================================
+    // UI
+    // =================================================
 
     return (
-
         <div dir="rtl" className="min-h-screen bg-slate-100">
 
-            <Sidebar />
+            <Sidebar
+                activeSection={activeSection}
+                onNavigate={(section) => {
+                    setActiveSection(section);
+                    setSearchText("");
+                    setError("");
+                }}
+                onLogout={() => {
+                    if (window.confirm("آیا می‌خواهید از سامانه خارج شوید؟")) {
+                        localStorage.removeItem("token");
+                        window.location.href = "/login";
+                    }
+                }}
+            />
 
-            <main className="mr-72 p-8">
+            <main className="mr-72 min-h-screen p-6 lg:p-8">
 
-                {/* PAGE TITLE */}
+                {/* PAGE HEADER */}
 
                 <div className="
-                    flex flex-col lg:flex-row
-                    lg:items-center lg:justify-between
-                    gap-4 mt-6 mb-8
+                    flex flex-col md:flex-row
+                    md:items-center md:justify-between
+                    gap-4 mb-8
                 ">
-
                     <div>
-                        <h1 className="text-3xl font-bold text-blue-900">
-                            سامانه مدیریت تردد فرودگاه
+                        <h1 className="text-2xl lg:text-3xl font-black text-slate-800">
+                            {currentPage.title}
                         </h1>
 
-                        <p className="text-gray-500 mt-2">
-                            مدیریت اطلاعات اشخاص، خودروها و تجهیزات
+                        <p className="text-slate-500 mt-2 text-sm">
+                            {currentPage.subtitle}
                         </p>
                     </div>
 
-                    <div className="
-                        hidden md:flex items-center gap-2
-                        px-4 py-3 bg-white rounded-xl
-                        shadow-sm text-sm text-gray-500
-                    ">
-                        <CheckCircle2 size={18} />
-                        <span>آخرین ثبت:</span>
+                    <div className="flex items-center gap-3 flex-wrap">
 
-                        <span className="font-bold text-gray-700">
-                            {formattedLastUpdate}
-                        </span>
+                        <button
+                            type="button"
+                            onClick={loadAllData}
+                            disabled={loading}
+                            className="
+                                flex items-center gap-2
+                                bg-white border border-slate-200
+                                text-slate-700 px-4 py-3
+                                rounded-xl hover:bg-slate-50
+                                transition shadow-sm
+                                disabled:opacity-50
+                            "
+                        >
+                            <RefreshCw
+                                size={17}
+                                className={loading ? "animate-spin" : ""}
+                            />
+                            <span className="text-sm font-bold">
+                                بروزرسانی
+                            </span>
+                        </button>
+
+                        <div className="
+                            flex items-center gap-2
+                            px-4 py-3 bg-white rounded-xl
+                            border border-slate-200 shadow-sm
+                            text-sm text-slate-500
+                        ">
+                            <CheckCircle2 size={18} className="text-green-600" />
+                            <span>
+                                {lastUpdate
+                                    ? formatDate(lastUpdate)
+                                    : "در انتظار دریافت اطلاعات"}
+                            </span>
+                        </div>
+
                     </div>
-
                 </div>
 
-
-                {/* ERROR MESSAGE */}
+                {/* ERROR */}
 
                 {error && (
                     <div className="
-                        mb-8 flex items-center gap-3
-                        p-4 rounded-2xl bg-red-50
+                        mb-6 flex items-start gap-3
+                        p-4 rounded-xl bg-red-50
                         border border-red-200 text-red-700
                     ">
-                        <AlertCircle size={22} />
-                        <span>{error}</span>
+                        <AlertCircle size={21} className="shrink-0 mt-0.5" />
+                        <span className="text-sm">{error}</span>
                     </div>
                 )}
 
+                {/* LOADING */}
 
-                {/* MAIN ACTION CARDS */}
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-
-                    <button
-                        type="button"
-                        onClick={() => openModal("person")}
-                        className="
-                            h-64 rounded-3xl
-                            bg-gradient-to-l from-blue-900 to-cyan-500
-                            text-white shadow-2xl
-                            hover:scale-[1.02] transition duration-300
-                            flex flex-col justify-center items-center gap-5
-                        "
-                    >
-                        <UserPlus size={78} />
-
-                        <span className="text-2xl font-bold">
-                            مشخصات شخص
-                        </span>
-
-                        <span className="text-sm opacity-80">
-                            ثبت و مدیریت اشخاص و گروه‌های پرسنلی
-                        </span>
-                    </button>
-
-
-                    <button
-                        type="button"
-                        onClick={() => openModal("vehicle")}
-                        className="
-                            h-64 rounded-3xl
-                            bg-gradient-to-l from-green-800 to-green-500
-                            text-white shadow-2xl
-                            hover:scale-[1.02] transition duration-300
-                            flex flex-col justify-center items-center gap-5
-                        "
-                    >
-                        <Car size={78} />
-
-                        <span className="text-2xl font-bold">
-                            خودروها
-                        </span>
-
-                        <span className="text-sm opacity-80">
-                            ثبت و مدیریت خودروها
-                        </span>
-                    </button>
-
-
-                    <button
-                        type="button"
-                        onClick={() => openModal("equipment")}
-                        className="
-                            h-64 rounded-3xl
-                            bg-gradient-to-l from-orange-700 to-orange-400
-                            text-white shadow-2xl
-                            hover:scale-[1.02] transition duration-300
-                            flex flex-col justify-center items-center gap-5
-                        "
-                    >
-                        <Settings size={78} />
-
-                        <span className="text-2xl font-bold">
-                            تجهیزات
-                        </span>
-
-                        <span className="text-sm opacity-80">
-                            ثبت و مدیریت تجهیزات
-                        </span>
-                    </button>
-
-                </div>
-
-
-                {/* STATISTICS */}
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mt-8">
-
+                {loading && (
                     <div className="
-                        bg-white rounded-2xl shadow p-5
-                        flex items-center justify-between
+                        mb-6 flex items-center gap-3
+                        rounded-xl bg-blue-50 border border-blue-100
+                        p-4 text-blue-800
                     ">
-                        <div>
-                            <p className="text-gray-500 text-sm">
-                                اشخاص ثبت‌شده در این نشست
-                            </p>
+                        <RefreshCw size={18} className="animate-spin" />
+                        <span className="text-sm font-semibold">
+                            در حال دریافت اطلاعات از سرور...
+                        </span>
+                    </div>
+                )}
 
-                            <p className="text-3xl font-bold text-blue-900 mt-2">
-                                {persons.length}
-                            </p>
+                {/* DASHBOARD */}
+
+                {activeSection === "dashboard" && (
+                    <>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mb-8">
+
+                            <StatCard
+                                title="کل پرسنل"
+                                value={persons.length}
+                                icon={<Users size={28} />}
+                                color="blue"
+                            />
+
+                            <StatCard
+                                title="کل خودروها"
+                                value={vehicles.length}
+                                icon={<Car size={28} />}
+                                color="green"
+                            />
+
+                            <StatCard
+                                title="کل تجهیزات"
+                                value={equipments.length}
+                                icon={<Settings size={28} />}
+                                color="orange"
+                            />
+
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+
+                            <ActionCard
+                                title="ثبت مشخصات شخص"
+                                description="ثبت و مدیریت اشخاص و گروه‌های پرسنلی"
+                                icon={<UserPlus size={38} />}
+                                color="blue"
+                                onClick={() => openModal("person")}
+                            />
+
+                            <ActionCard
+                                title="ثبت خودرو"
+                                description="ثبت خودروهای متعلق به گروه‌های پرسنلی"
+                                icon={<Car size={38} />}
+                                color="green"
+                                onClick={() => openModal("vehicle")}
+                            />
+
+                            <ActionCard
+                                title="ثبت تجهیزات"
+                                description="ثبت تجهیزات و تصاویر آن‌ها"
+                                icon={<Settings size={38} />}
+                                color="orange"
+                                onClick={() => openModal("equipment")}
+                            />
+
                         </div>
 
                         <div className="
-                            w-14 h-14 rounded-2xl
-                            bg-blue-100 text-blue-900
-                            flex items-center justify-center
+                            mt-8 bg-white rounded-2xl
+                            border border-slate-200 shadow-sm p-6
                         ">
-                            <Users size={28} />
+                            <h2 className="font-black text-slate-800 mb-2">
+                                وضعیت سامانه
+                            </h2>
+
+                            <p className="text-sm text-slate-500">
+                                اطلاعات داشبورد از API دریافت می‌شوند.
+                                برای مشاهده جزئیات، یکی از بخش‌های منوی سمت راست را انتخاب کنید.
+                            </p>
                         </div>
-                    </div>
+                    </>
+                )}
 
+                {/* SEARCH BAR FOR LIST PAGES */}
 
+                {activeSection !== "dashboard" && (
                     <div className="
-                        bg-white rounded-2xl shadow p-5
-                        flex items-center justify-between
+                        bg-white rounded-2xl
+                        border border-slate-200
+                        shadow-sm p-4 mb-6
+                        flex flex-col md:flex-row
+                        md:items-center md:justify-between gap-4
                     ">
-                        <div>
-                            <p className="text-gray-500 text-sm">
-                                خودروهای ثبت‌شده در این نشست
-                            </p>
-
-                            <p className="text-3xl font-bold text-green-700 mt-2">
-                                {vehicles.length}
-                            </p>
-                        </div>
 
                         <div className="
-                            w-14 h-14 rounded-2xl
-                            bg-green-100 text-green-700
-                            flex items-center justify-center
+                            flex items-center gap-3
+                            bg-slate-50 border border-slate-200
+                            rounded-xl px-4 py-3
+                            w-full md:max-w-md
                         ">
-                            <Car size={28} />
+                            <Search size={19} className="text-slate-400" />
+
+                            <input
+                                type="text"
+                                value={searchText}
+                                onChange={e => setSearchText(e.target.value)}
+                                placeholder="جست‌وجو در اطلاعات..."
+                                className="
+                                    bg-transparent outline-none
+                                    w-full text-sm text-slate-700
+                                "
+                            />
                         </div>
+
+                        <div className="flex items-center gap-2 text-sm text-slate-500">
+                            <span>تعداد نتایج:</span>
+
+                            <strong className="text-blue-900">
+                                {activeSection === "persons"
+                                    ? filteredPersons.length
+                                    : activeSection === "vehicles"
+                                        ? filteredVehicles.length
+                                        : activeSection === "equipments"
+                                            ? filteredEquipments.length
+                                            : filteredDocuments.length}
+                            </strong>
+                        </div>
+
                     </div>
+                )}
 
+                {/* PERSONS */}
 
-                    <div className="
-                        bg-white rounded-2xl shadow p-5
-                        flex items-center justify-between
-                    ">
-                        <div>
-                            <p className="text-gray-500 text-sm">
-                                تجهیزات ثبت‌شده در این نشست
-                            </p>
-
-                            <p className="text-3xl font-bold text-orange-600 mt-2">
-                                {equipments.length}
-                            </p>
-                        </div>
+                {activeSection === "persons" && (
+                    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
 
                         <div className="
-                            w-14 h-14 rounded-2xl
-                            bg-orange-100 text-orange-600
-                            flex items-center justify-center
+                            p-5 border-b border-slate-100
+                            flex items-center justify-between
                         ">
-                            <Settings size={28} />
-                        </div>
-                    </div>
-
-                </div>
-
-
-                {/* PERSON TABLE */}
-
-                <div className="w-full mt-10">
-
-                    <div className="bg-white rounded-3xl shadow-lg overflow-hidden">
-
-                        <div className="
-                            p-6 border-b border-gray-100
-                            flex flex-col md:flex-row
-                            md:items-center md:justify-between gap-4
-                        ">
-
                             <div>
-                                <h2 className="text-xl font-bold text-blue-900">
-                                    لیست اشخاص ثبت‌شده
+                                <h2 className="font-black text-slate-800">
+                                    فهرست تمام پرسنل
                                 </h2>
-
-                                <p className="text-gray-500 text-sm mt-1">
-                                    اشخاصی که در نشست فعلی ثبت شده‌اند
+                                <p className="text-xs text-slate-500 mt-1">
+                                    اطلاعات دریافت‌شده از پایگاه داده
                                 </p>
                             </div>
 
-                            <span className="
-                                px-4 py-2 rounded-xl
-                                bg-blue-50 text-blue-900
-                                text-sm font-bold
-                            ">
-                                {persons.length} نفر
-                            </span>
-
+                            <button
+                                type="button"
+                                onClick={() => openModal("person")}
+                                className="
+                                    flex items-center gap-2
+                                    bg-blue-700 text-white
+                                    rounded-xl px-4 py-3
+                                    hover:bg-blue-800 transition
+                                    text-sm font-bold
+                                "
+                            >
+                                <UserPlus size={17} />
+                                ثبت شخص
+                            </button>
                         </div>
 
-
                         <div className="p-5">
-
-                            {persons.length === 0 ? (
-
-                                <div className="py-16 text-center text-gray-500">
-
-                                    <Users
-                                        size={42}
-                                        className="mx-auto mb-4 opacity-40"
-                                    />
-
-                                    <p className="font-bold">
-                                        هنوز شخصی ثبت نشده است
-                                    </p>
-
-                                    <p className="text-sm mt-2">
-                                        پس از ثبت اطلاعات تکی یا گروهی،
-                                        اشخاص در این قسمت نمایش داده می‌شوند.
-                                    </p>
-
-                                </div>
-
+                            {filteredPersons.length === 0 ? (
+                                <EmptyState
+                                    icon={<Users size={42} />}
+                                    title="پرسنی یافت نشد"
+                                    description="اطلاعاتی مطابق جست‌وجوی شما وجود ندارد."
+                                />
                             ) : (
-
                                 <PersonTable
-                                    persons={persons}
+                                    persons={filteredPersons}
                                     onSelect={handleSelectPerson}
                                     onEdit={(person) => {
                                         setSelectedPerson(person);
@@ -949,230 +917,239 @@ export default function Home() {
                                     }}
                                     onDelete={handleDeletePerson}
                                 />
-
                             )}
-
                         </div>
-
                     </div>
+                )}
 
-                </div>
+                {/* VEHICLES */}
 
-
-                {/* VEHICLES SESSION LIST */}
-
-                <div className="w-full mt-8">
-
-                    <div className="bg-white rounded-3xl shadow-lg overflow-hidden">
+                {activeSection === "vehicles" && (
+                    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
 
                         <div className="
-                            p-6 border-b border-gray-100
+                            p-5 border-b border-slate-100
                             flex items-center justify-between
                         ">
                             <div>
-                                <h2 className="text-xl font-bold text-green-800">
-                                    خودروهای ثبت‌شده
+                                <h2 className="font-black text-slate-800">
+                                    فهرست تمام خودروها
                                 </h2>
-
-                                <p className="text-gray-500 text-sm mt-1">
-                                    اطلاعات خودروهای ثبت‌شده در نشست فعلی
+                                <p className="text-xs text-slate-500 mt-1">
+                                    خودروهای ثبت‌شده در پایگاه داده
                                 </p>
                             </div>
 
-                            <span className="
-                                px-4 py-2 rounded-xl
-                                bg-green-50 text-green-800
-                                font-bold text-sm
-                            ">
-                                {vehicles.length} خودرو
-                            </span>
+                            <button
+                                type="button"
+                                onClick={() => openModal("vehicle")}
+                                className="
+                                    flex items-center gap-2
+                                    bg-green-700 text-white
+                                    rounded-xl px-4 py-3
+                                    hover:bg-green-800 transition
+                                    text-sm font-bold
+                                "
+                            >
+                                <Car size={17} />
+                                ثبت خودرو
+                            </button>
                         </div>
 
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-sm text-right">
 
-                        <div className="p-5">
+                                <thead className="bg-slate-50 text-slate-600">
+                                    <tr>
+                                        <th className="p-4">ردیف</th>
+                                        <th className="p-4">نوع خودرو</th>
+                                        <th className="p-4">پلاک</th>
+                                        <th className="p-4">مدل</th>
+                                        <th className="p-4">رنگ</th>
+                                        <th className="p-4">گروه</th>
+                                    </tr>
+                                </thead>
 
-                            {vehicles.length === 0 ? (
+                                <tbody>
+                                    {filteredVehicles.map((vehicle, index) => (
+                                        <tr
+                                            key={vehicle.id ?? index}
+                                            className="border-b border-slate-100 hover:bg-slate-50"
+                                        >
+                                            <td className="p-4">{index + 1}</td>
+                                            <td className="p-4 font-bold">
+                                                {vehicle.car_type || vehicle.type || "-"}
+                                            </td>
+                                            <td className="p-4 font-bold text-blue-900">
+                                                {vehicle.plate || "-"}
+                                            </td>
+                                            <td className="p-4">{vehicle.model || "-"}</td>
+                                            <td className="p-4">{vehicle.color || "-"}</td>
+                                            <td className="p-4 text-xs">
+                                                {vehicle.group_uuid || "-"}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
 
-                                <div className="py-12 text-center text-gray-500">
-                                    <Car
-                                        size={40}
-                                        className="mx-auto mb-3 opacity-40"
-                                    />
+                            </table>
 
-                                    <p className="font-bold">
-                                        هنوز خودرویی ثبت نشده است
-                                    </p>
-                                </div>
-
-                            ) : (
-
-                                <div className="overflow-x-auto">
-
-                                    <table className="w-full text-sm text-right">
-
-                                        <thead className="bg-gray-50">
-                                            <tr>
-                                                <th className="p-3">ردیف</th>
-                                                <th className="p-3">نوع خودرو</th>
-                                                <th className="p-3">پلاک</th>
-                                                <th className="p-3">مدل</th>
-                                                <th className="p-3">رنگ</th>
-                                                <th className="p-3">شناسه گروه</th>
-                                            </tr>
-                                        </thead>
-
-                                        <tbody>
-                                            {vehicles.map((vehicle, index) => (
-                                                <tr
-                                                    key={vehicle.id ?? `vehicle-${index}`}
-                                                    className="border-b hover:bg-gray-50"
-                                                >
-                                                    <td className="p-3">
-                                                        {index + 1}
-                                                    </td>
-
-                                                    <td className="p-3 font-bold">
-                                                        {vehicle.car_type || vehicle.type || "-"}
-                                                    </td>
-
-                                                    <td className="p-3">
-                                                        {vehicle.plate || "-"}
-                                                    </td>
-
-                                                    <td className="p-3">
-                                                        {vehicle.model || "-"}
-                                                    </td>
-
-                                                    <td className="p-3">
-                                                        {vehicle.color || "-"}
-                                                    </td>
-
-                                                    <td className="p-3 text-xs">
-                                                        {vehicle.group_uuid || "-"}
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-
-                                    </table>
-
-                                </div>
+                            {filteredVehicles.length === 0 && (
+                                <EmptyState
+                                    icon={<Car size={42} />}
+                                    title="خودرویی یافت نشد"
+                                    description="هنوز خودرویی ثبت نشده یا نتیجه‌ای برای جست‌وجو وجود ندارد."
+                                />
                             )}
-
                         </div>
-
                     </div>
+                )}
 
-                </div>
+                {/* EQUIPMENTS */}
 
-
-                {/* EQUIPMENT SESSION LIST */}
-
-                <div className="w-full mt-8 mb-10">
-
-                    <div className="bg-white rounded-3xl shadow-lg overflow-hidden">
+                {activeSection === "equipments" && (
+                    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
 
                         <div className="
-                            p-6 border-b border-gray-100
+                            p-5 border-b border-slate-100
                             flex items-center justify-between
                         ">
                             <div>
-                                <h2 className="text-xl font-bold text-orange-700">
-                                    تجهیزات ثبت‌شده
+                                <h2 className="font-black text-slate-800">
+                                    فهرست تمام تجهیزات
                                 </h2>
-
-                                <p className="text-gray-500 text-sm mt-1">
-                                    اطلاعات تجهیزات ثبت‌شده در نشست فعلی
+                                <p className="text-xs text-slate-500 mt-1">
+                                    تجهیزات ثبت‌شده در پایگاه داده
                                 </p>
                             </div>
 
-                            <span className="
-                                px-4 py-2 rounded-xl
-                                bg-orange-50 text-orange-700
-                                font-bold text-sm
-                            ">
-                                {equipments.length} تجهیز
-                            </span>
+                            <button
+                                type="button"
+                                onClick={() => openModal("equipment")}
+                                className="
+                                    flex items-center gap-2
+                                    bg-orange-600 text-white
+                                    rounded-xl px-4 py-3
+                                    hover:bg-orange-700 transition
+                                    text-sm font-bold
+                                "
+                            >
+                                <Settings size={17} />
+                                ثبت تجهیز
+                            </button>
                         </div>
 
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-sm text-right">
 
-                        <div className="p-5">
+                                <thead className="bg-slate-50 text-slate-600">
+                                    <tr>
+                                        <th className="p-4">ردیف</th>
+                                        <th className="p-4">عنوان تجهیز</th>
+                                        <th className="p-4">تعداد</th>
+                                        <th className="p-4">توضیحات</th>
+                                        <th className="p-4">گروه</th>
+                                    </tr>
+                                </thead>
 
-                            {equipments.length === 0 ? (
+                                <tbody>
+                                    {filteredEquipments.map((item, index) => (
+                                        <tr
+                                            key={item.id ?? index}
+                                            className="border-b border-slate-100 hover:bg-slate-50"
+                                        >
+                                            <td className="p-4">{index + 1}</td>
+                                            <td className="p-4 font-bold">
+                                                {item.title || item.name || "-"}
+                                            </td>
+                                            <td className="p-4">{item.quantity ?? "-"}</td>
+                                            <td className="p-4">
+                                                {item.description || "-"}
+                                            </td>
+                                            <td className="p-4 text-xs">
+                                                {item.group_uuid || "-"}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
 
-                                <div className="py-12 text-center text-gray-500">
-                                    <Settings
-                                        size={40}
-                                        className="mx-auto mb-3 opacity-40"
-                                    />
+                            </table>
 
-                                    <p className="font-bold">
-                                        هنوز تجهیزی ثبت نشده است
-                                    </p>
-                                </div>
-
-                            ) : (
-
-                                <div className="overflow-x-auto">
-
-                                    <table className="w-full text-sm text-right">
-
-                                        <thead className="bg-gray-50">
-                                            <tr>
-                                                <th className="p-3">ردیف</th>
-                                                <th className="p-3">عنوان تجهیز</th>
-                                                <th className="p-3">تعداد</th>
-                                                <th className="p-3">توضیحات</th>
-                                                <th className="p-3">گروه</th>
-                                            </tr>
-                                        </thead>
-
-                                        <tbody>
-                                            {equipments.map((equipment, index) => (
-                                                <tr
-                                                    key={equipment.id ?? `equipment-${index}`}
-                                                    className="border-b hover:bg-gray-50"
-                                                >
-                                                    <td className="p-3">
-                                                        {index + 1}
-                                                    </td>
-
-                                                    <td className="p-3 font-bold">
-                                                        {equipment.title || equipment.name || "-"}
-                                                    </td>
-
-                                                    <td className="p-3">
-                                                        {equipment.quantity || 0}
-                                                    </td>
-
-                                                    <td className="p-3">
-                                                        {equipment.description || "-"}
-                                                    </td>
-
-                                                    <td className="p-3 text-xs">
-                                                        {equipment.group_uuid || "-"}
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-
-                                    </table>
-
-                                </div>
+                            {filteredEquipments.length === 0 && (
+                                <EmptyState
+                                    icon={<Settings size={42} />}
+                                    title="تجهیزی یافت نشد"
+                                    description="هنوز تجهیزی ثبت نشده یا نتیجه‌ای برای جست‌وجو وجود ندارد."
+                                />
                             )}
+                        </div>
+                    </div>
+                )}
 
+                {/* DOCUMENTS */}
+
+                {activeSection === "documents" && (
+                    <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+
+                        <div className="p-5 border-b border-slate-100">
+                            <h2 className="font-black text-slate-800">
+                                فهرست مدارک پرسنل
+                            </h2>
+                            <p className="text-xs text-slate-500 mt-1">
+                                مدارکی که همراه اطلاعات پرسنل دریافت شده‌اند
+                            </p>
                         </div>
 
-                    </div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-sm text-right">
+                                <thead className="bg-slate-50 text-slate-600">
+                                    <tr>
+                                        <th className="p-4">ردیف</th>
+                                        <th className="p-4">نام پرسنل</th>
+                                        <th className="p-4">نام فایل</th>
+                                        <th className="p-4">نوع فایل</th>
+                                        <th className="p-4">مسیر فایل</th>
+                                    </tr>
+                                </thead>
 
-                </div>
+                                <tbody>
+                                    {filteredDocuments.map((document, index) => (
+                                        <tr
+                                            key={document.id ?? index}
+                                            className="border-b border-slate-100"
+                                        >
+                                            <td className="p-4">{index + 1}</td>
+                                            <td className="p-4 font-bold">
+                                                {document.personName || "-"}
+                                            </td>
+                                            <td className="p-4">
+                                                {document.file_name || "-"}
+                                            </td>
+                                            <td className="p-4">
+                                                {document.file_type || "-"}
+                                            </td>
+                                            <td className="p-4 text-xs">
+                                                {document.file_path || "-"}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+
+                            {filteredDocuments.length === 0 && (
+                                <EmptyState
+                                    icon={<FileText size={42} />}
+                                    title="مدرکی یافت نشد"
+                                    description="مدرکی در اطلاعات پرسنل دریافت‌شده پیدا نشد."
+                                />
+                            )}
+                        </div>
+                    </div>
+                )}
 
             </main>
 
-
-            {/* =====================================================
-                PERSON CREATE MODAL
-            ===================================================== */}
+            {/* PERSON CREATE */}
 
             {modal === "person" && (
                 <Modal
@@ -1188,10 +1165,7 @@ export default function Home() {
                 </Modal>
             )}
 
-
-            {/* =====================================================
-                PERSON EDIT MODAL
-            ===================================================== */}
+            {/* PERSON EDIT */}
 
             {modal === "editPerson" && selectedPerson && (
                 <Modal
@@ -1211,10 +1185,7 @@ export default function Home() {
                 </Modal>
             )}
 
-
-            {/* =====================================================
-                VEHICLE MODAL
-            ===================================================== */}
+            {/* VEHICLE */}
 
             {modal === "vehicle" && (
                 <Modal
@@ -1230,10 +1201,7 @@ export default function Home() {
                 </Modal>
             )}
 
-
-            {/* =====================================================
-                EQUIPMENT MODAL
-            ===================================================== */}
+            {/* EQUIPMENT */}
 
             {modal === "equipment" && (
                 <Modal
@@ -1249,6 +1217,84 @@ export default function Home() {
                 </Modal>
             )}
 
+        </div>
+    );
+}
+
+// =====================================================
+// STAT CARD
+// =====================================================
+
+function StatCard({ title, value, icon, color }) {
+    const colors = {
+        blue: "bg-blue-50 text-blue-700",
+        green: "bg-green-50 text-green-700",
+        orange: "bg-orange-50 text-orange-700"
+    };
+
+    return (
+        <div className="
+            bg-white rounded-2xl border border-slate-200
+            shadow-sm p-6 flex items-center justify-between
+        ">
+            <div>
+                <p className="text-sm text-slate-500">{title}</p>
+                <p className="text-3xl font-black text-slate-800 mt-2">
+                    {value}
+                </p>
+            </div>
+
+            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center ${colors[color]}`}>
+                {icon}
+            </div>
+        </div>
+    );
+}
+
+// =====================================================
+// ACTION CARD
+// =====================================================
+
+function ActionCard({ title, description, icon, color, onClick }) {
+    const colors = {
+        blue: "from-blue-900 to-cyan-600",
+        green: "from-green-800 to-emerald-500",
+        orange: "from-orange-700 to-amber-400"
+    };
+
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className={`
+                min-h-52 rounded-2xl p-6
+                bg-gradient-to-l ${colors[color]}
+                text-white shadow-lg
+                flex flex-col items-center justify-center gap-4
+                hover:-translate-y-1 hover:shadow-xl
+                transition duration-200
+            `}
+        >
+            {icon}
+            <span className="text-xl font-black">{title}</span>
+            <span className="text-xs text-white/80">{description}</span>
+        </button>
+    );
+}
+
+// =====================================================
+// EMPTY STATE
+// =====================================================
+
+function EmptyState({ icon, title, description }) {
+    return (
+        <div className="py-16 text-center text-slate-500">
+            <div className="flex justify-center mb-4 opacity-40">
+                {icon}
+            </div>
+
+            <p className="font-bold text-slate-700">{title}</p>
+            <p className="text-sm mt-2">{description}</p>
         </div>
     );
 }
