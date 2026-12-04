@@ -10,18 +10,24 @@ import {
     Upload,
     CreditCard,
     BookOpen,
-    Plane
+    Plane,
+    Package,
+    Plus,
+    Trash2
 } from "lucide-react";
 
 import PersianDatePicker from "../components/PersianDatePicker";
 import api from "../services/api";
 
+// =====================================================
+// HELPERS
+// =====================================================
 
-// =====================================================
-// اطلاعات اولیه شخص
-// =====================================================
+let personCounter = 0;
 
 const createEmptyPerson = () => ({
+    _formId: `person-${++personCounter}`,
+
     firstname: "",
     lastname: "",
     fathername: "",
@@ -38,6 +44,9 @@ const createEmptyPerson = () => ({
     home_address: "",
     residence: "",
 
+    work_location_id: "",
+    related_department_id: "",
+
     personal_photo: null,
     national_front: null,
     national_back: null,
@@ -48,10 +57,11 @@ const createEmptyPerson = () => ({
     driving_license: null
 });
 
-
-// =====================================================
-// اطلاعات انتخابی
-// =====================================================
+const createEmptyEquipment = () => ({
+    title: "",
+    quantity: 1,
+    description: ""
+});
 
 const nationalities = [
     "ایران", "عراق", "افغانستان", "پاکستان", "ترکیه",
@@ -76,6 +86,7 @@ const residences = [
     "آذربایجان غربی", "اردبیل", "زنجان", "قزوین",
     "قم", "مرکزی", "سمنان", "سیستان و بلوچستان"
 ];
+
 const educationLevels = [
     "بی‌سواد",
     "ابتدایی",
@@ -90,51 +101,15 @@ const educationLevels = [
     "سایر"
 ];
 
-// =====================================================
-// فیلدهای مدارک
-// =====================================================
-
 const fileFields = [
-    {
-        name: "personal_photo",
-        title: "عکس پرسنلی",
-        icon: Upload
-    },
-    {
-        name: "national_front",
-        title: "روی کارت ملی",
-        icon: CreditCard
-    },
-    {
-        name: "national_back",
-        title: "پشت کارت ملی",
-        icon: CreditCard
-    },
-    {
-        name: "birth_page1",
-        title: "صفحه اول شناسنامه",
-        icon: BookOpen
-    },
-    {
-        name: "birth_page2",
-        title: "صفحه دوم شناسنامه",
-        icon: BookOpen
-    },
-    {
-        name: "birth_description",
-        title: "صفحه توضیحات",
-        icon: BookOpen
-    },
-    {
-        name: "passport",
-        title: "گذرنامه",
-        icon: Plane
-    },
-    {
-        name: "driving_license",
-        title: "گواهینامه",
-        icon: BookOpen
-    }
+    { name: "personal_photo", title: "عکس پرسنلی", icon: Upload },
+    { name: "national_front", title: "روی کارت ملی", icon: CreditCard },
+    { name: "national_back", title: "پشت کارت ملی", icon: CreditCard },
+    { name: "birth_page1", title: "صفحه اول شناسنامه", icon: BookOpen },
+    { name: "birth_page2", title: "صفحه دوم شناسنامه", icon: BookOpen },
+    { name: "birth_description", title: "صفحه توضیحات", icon: BookOpen },
+    { name: "passport", title: "گذرنامه", icon: Plane },
+    { name: "driving_license", title: "گواهینامه", icon: BookOpen }
 ];
 
 const allowedFileTypes = [
@@ -146,94 +121,199 @@ const allowedFileTypes = [
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
-
 // =====================================================
-// استخراج پیام خطا
+// ERROR HANDLER
 // =====================================================
 
 const getErrorMessage = (err) => {
     const data = err.response?.data;
 
-    if (data?.message) return data.message;
-    if (data?.error) return data.error;
+    if (Array.isArray(data?.details)) {
+        const messages = data.details
+            .map(item => item.message)
+            .filter(Boolean);
 
-    if (Array.isArray(data?.errors)) {
-        return data.errors
-            .map(item =>
-                typeof item === "string"
-                    ? item
-                    : item.message
-            )
-            .filter(Boolean)
-            .join(" - ");
+        if (messages.length) return messages.join(" - ");
     }
 
-    return err.message || "خطا در ثبت اطلاعات پرسنل";
+    if (Array.isArray(data?.errors)) {
+        const messages = data.errors
+            .map(item =>
+                typeof item === "string" ? item : item.message
+            )
+            .filter(Boolean);
+
+        if (messages.length) return messages.join(" - ");
+    }
+
+    return (
+        data?.message ||
+        data?.error ||
+        err.message ||
+        "خطا در ثبت اطلاعات پرسنل"
+    );
 };
 
-
 // =====================================================
-// تبدیل مقدار فایل به JSON-safe
+// PERSON PAYLOAD
 // =====================================================
 
 const getPersonPayload = (person) => {
     const data = {};
 
     Object.entries(person).forEach(([key, value]) => {
-        if (value && typeof value === "object" && "file" in value) {
+        if (key === "_formId") return;
+
+        if (
+            value &&
+            typeof value === "object" &&
+            "file" in value
+        ) {
             data[key] = null;
         } else {
             data[key] = value ?? null;
         }
     });
 
+    data.work_location_id = person.work_location_id
+        ? Number(person.work_location_id)
+        : null;
+
+    data.related_department_id = person.related_department_id
+        ? Number(person.related_department_id)
+        : null;
+
     return data;
 };
 
-
 // =====================================================
-// Component
+// COMPONENT
 // =====================================================
 
 export default function PersonForm({ onFinish }) {
+
+    // =================================================
+    // STATES
+    // =================================================
 
     const [persons, setPersons] = useState([
         createEmptyPerson()
     ]);
 
+    const [equipments, setEquipments] = useState([]);
+
     const [loading, setLoading] = useState(false);
+
     const [error, setError] = useState("");
+
+    const [success, setSuccess] = useState("");
+
+    // اصلاح اصلی خطای کد قبلی:
+    // تمام Hookها داخل کامپوننت تعریف شده‌اند.
+
+    const [workLocations, setWorkLocations] = useState([]);
+
+    const [relatedDepartments, setRelatedDepartments] = useState([]);
+
+    const [optionsLoading, setOptionsLoading] = useState(false);
+
+    // =================================================
+    // REFS
+    // =================================================
 
     const previewUrlsRef = useRef(new Set());
 
-    const formRef = useRef(null);
-
+    const submittingRef = useRef(false);
 
     // =================================================
-    // آزادسازی پیش‌نمایش‌ها
+    // PREVIEW MANAGEMENT
     // =================================================
 
     const releasePreview = (url) => {
         if (!url) return;
 
+        if (!previewUrlsRef.current.has(url)) return;
+
         URL.revokeObjectURL(url);
         previewUrlsRef.current.delete(url);
     };
 
+    const releaseAllPreviews = () => {
+        previewUrlsRef.current.forEach(url => {
+            URL.revokeObjectURL(url);
+        });
+
+        previewUrlsRef.current.clear();
+    };
 
     useEffect(() => {
         return () => {
-            previewUrlsRef.current.forEach(url => {
-                URL.revokeObjectURL(url);
-            });
-
-            previewUrlsRef.current.clear();
+            releaseAllPreviews();
         };
     }, []);
 
+    // =================================================
+    // LOAD WORK LOCATIONS AND DEPARTMENTS
+    // =================================================
+
+    useEffect(() => {
+        let cancelled = false;
+
+        const loadOptions = async () => {
+            setOptionsLoading(true);
+
+            try {
+                const [locationsRes, departmentsRes] =
+                    await Promise.all([
+                        api.get("/work-locations"),
+                        api.get("/related-departments")
+                    ]);
+
+                if (cancelled) return;
+
+                const locations =
+                    locationsRes.data?.data ??
+                    locationsRes.data ??
+                    [];
+
+                const departments =
+                    departmentsRes.data?.data ??
+                    departmentsRes.data ??
+                    [];
+
+                setWorkLocations(
+                    Array.isArray(locations) ? locations : []
+                );
+
+                setRelatedDepartments(
+                    Array.isArray(departments) ? departments : []
+                );
+
+            } catch (err) {
+                console.error("LOAD OPTIONS ERROR:", err);
+
+                if (!cancelled) {
+                    setError(
+                        err.response?.data?.message ||
+                        "دریافت فهرست محل کار و اداره‌ها ناموفق بود."
+                    );
+                }
+            } finally {
+                if (!cancelled) {
+                    setOptionsLoading(false);
+                }
+            }
+        };
+
+        loadOptions();
+
+        return () => {
+            cancelled = true;
+        };
+    }, []);
 
     // =================================================
-    // تغییر اطلاعات متنی
+    // TEXT CHANGE
     // =================================================
 
     const handleChange = (index, e) => {
@@ -242,38 +322,36 @@ export default function PersonForm({ onFinish }) {
         setPersons(prev =>
             prev.map((person, i) =>
                 i === index
-                    ? {
-                        ...person,
-                        [name]: value
-                    }
+                    ? { ...person, [name]: value }
                     : person
             )
         );
     };
 
-
     // =================================================
-    // تغییر تاریخ
+    // DATE CHANGE
     // =================================================
 
     const handleDate = (index, date) => {
+        const formattedDate = date
+            ? (
+                typeof date.format === "function"
+                    ? date.format("YYYY/MM/DD")
+                    : String(date)
+            )
+            : "";
+
         setPersons(prev =>
             prev.map((person, i) =>
                 i === index
-                    ? {
-                        ...person,
-                        birth_date: date
-                            ? date.format("YYYY/MM/DD")
-                            : ""
-                    }
+                    ? { ...person, birth_date: formattedDate }
                     : person
             )
         );
     };
 
-
     // =================================================
-    // انتخاب فایل
+    // FILE CHANGE
     // =================================================
 
     const handleFile = (index, e) => {
@@ -284,19 +362,21 @@ export default function PersonForm({ onFinish }) {
 
         if (!allowedFileTypes.includes(file.type)) {
             setError("فرمت فایل انتخاب‌شده مجاز نیست.");
-
             e.target.value = "";
             return;
         }
 
         if (file.size > MAX_FILE_SIZE) {
             setError("حجم فایل نباید بیشتر از ۱۰ مگابایت باشد.");
-
             e.target.value = "";
             return;
         }
 
-        setError("");
+        const oldPerson = persons[index];
+
+        if (oldPerson?.[name]?.preview) {
+            releasePreview(oldPerson[name].preview);
+        }
 
         const preview = file.type.startsWith("image/")
             ? URL.createObjectURL(file)
@@ -307,43 +387,59 @@ export default function PersonForm({ onFinish }) {
         }
 
         setPersons(prev =>
-            prev.map((person, i) => {
-                if (i !== index) return person;
-
-                const oldValue = person[name];
-
-                if (oldValue?.preview) {
-                    releasePreview(oldValue.preview);
-                }
-
-                return {
-                    ...person,
-                    [name]: {
-                        file,
-                        preview
+            prev.map((person, i) =>
+                i === index
+                    ? {
+                        ...person,
+                        [name]: { file, preview }
                     }
-                };
-            })
+                    : person
+            )
+        );
+
+        setError("");
+        setSuccess("");
+
+        // امکان انتخاب دوباره همان فایل
+        e.target.value = "";
+    };
+
+    // =================================================
+    // REMOVE FILE
+    // =================================================
+
+    const removeFile = (index, fieldName) => {
+        const oldFile = persons[index]?.[fieldName];
+
+        if (oldFile?.preview) {
+            releasePreview(oldFile.preview);
+        }
+
+        setPersons(prev =>
+            prev.map((person, i) =>
+                i === index
+                    ? { ...person, [fieldName]: null }
+                    : person
+            )
         );
     };
 
-
     // =================================================
-    // افزودن شخص
+    // ADD PERSON
     // =================================================
 
     const addPerson = () => {
-        setError("");
-
         setPersons(prev => [
             ...prev,
             createEmptyPerson()
         ]);
+
+        setError("");
+        setSuccess("");
     };
 
-
     // =================================================
-    // حذف شخص
+    // REMOVE PERSON
     // =================================================
 
     const removePerson = (index) => {
@@ -352,26 +448,55 @@ export default function PersonForm({ onFinish }) {
             return;
         }
 
-        setPersons(prev => {
-            const removed = prev[index];
+        const removed = persons[index];
 
-            if (removed) {
-                Object.values(removed).forEach(value => {
-                    if (value?.preview) {
-                        releasePreview(value.preview);
-                    }
-                });
-            }
+        if (removed) {
+            Object.values(removed).forEach(value => {
+                if (value?.preview) {
+                    releasePreview(value.preview);
+                }
+            });
+        }
 
-            return prev.filter((_, i) => i !== index);
-        });
+        setPersons(prev =>
+            prev.filter((_, i) => i !== index)
+        );
 
         setError("");
+        setSuccess("");
     };
 
+    // =================================================
+    // EQUIPMENT MANAGEMENT
+    // =================================================
+
+    const addEquipment = () => {
+        setEquipments(prev => [
+            ...prev,
+            createEmptyEquipment()
+        ]);
+    };
+
+    const removeEquipment = (index) => {
+        setEquipments(prev =>
+            prev.filter((_, i) => i !== index)
+        );
+    };
+
+    const handleEquipmentChange = (index, e) => {
+        const { name, value } = e.target;
+
+        setEquipments(prev =>
+            prev.map((item, i) =>
+                i === index
+                    ? { ...item, [name]: value }
+                    : item
+            )
+        );
+    };
 
     // =================================================
-    // اعتبارسنجی اشخاص
+    // VALIDATION
     // =================================================
 
     const validatePersons = () => {
@@ -381,9 +506,7 @@ export default function PersonForm({ onFinish }) {
 
         persons.forEach((person, index) => {
             if (!person.firstname?.trim()) {
-                throw new Error(
-                    `نام نفر ${index + 1} الزامی است.`
-                );
+                throw new Error(`نام نفر ${index + 1} الزامی است.`);
             }
 
             if (!person.lastname?.trim()) {
@@ -394,7 +517,9 @@ export default function PersonForm({ onFinish }) {
 
             if (
                 person.mobile &&
-                !/^[0-9۰-۹٠-٩+\-\s()]{7,20}$/.test(person.mobile.trim())
+                !/^[0-9۰-۹٠-٩+\-\s()]{7,20}$/.test(
+                    person.mobile.trim()
+                )
             ) {
                 throw new Error(
                     `شماره تلفن نفر ${index + 1} معتبر نیست.`
@@ -403,8 +528,29 @@ export default function PersonForm({ onFinish }) {
         });
     };
 
+    const validateEquipments = () => {
+        equipments.forEach((item, index) => {
+            if (!item.title?.trim()) {
+                throw new Error(
+                    `عنوان تجهیزات شماره ${index + 1} الزامی است.`
+                );
+            }
 
-  
+            const quantity = Number(item.quantity);
+
+            if (
+                !Number.isSafeInteger(quantity) ||
+                quantity < 1
+            ) {
+                throw new Error(
+                    `تعداد تجهیزات شماره ${index + 1} معتبر نیست.`
+                );
+            }
+        });
+    };
+
+    // =================================================
+    // PREPARE FORMDATA
     // =================================================
 
     const prepareFormData = () => {
@@ -435,139 +581,79 @@ export default function PersonForm({ onFinish }) {
             JSON.stringify(personsData)
         );
 
+        formData.append(
+            "equipment",
+            JSON.stringify(
+                equipments.map(item => ({
+                    title: item.title.trim(),
+                    quantity: Number(item.quantity),
+                    description:
+                        item.description?.trim() || null
+                }))
+            )
+        );
+
         return formData;
     };
 
-
     // =================================================
-    // ثبت گروه پرسنلی
+    // SUBMIT
     // =================================================
 
     const submit = async (e) => {
         e.preventDefault();
 
-        if (loading) return;
+        if (submittingRef.current) return;
 
+        submittingRef.current = true;
+
+        setLoading(true);
         setError("");
+        setSuccess("");
 
         try {
-            setLoading(true);
-
-            // 1. اعتبارسنجی
             validatePersons();
+            validateEquipments();
 
-            // 2. ساخت FormData
             const formData = prepareFormData();
-
-            console.log("========== PERSON FORM DATA ==========");
-
-            console.log(
-                "PERSONS DATA:",
-                formData.get("persons")
-            );
-
-            console.log(
-                "ALL FORM DATA:",
-                Array.from(formData.entries()).map(([key, value]) => ({
-                    key,
-                    value: value instanceof File
-                        ? {
-                            name: value.name,
-                            size: value.size,
-                            type: value.type
-                        }
-                        : value
-                }))
-            );
-
-            // 3. ارسال به Backend
-            console.log("SENDING POST /persons ...");
 
             const response = await api.post(
                 "/persons",
-                formData,
-                {
-                    headers: {
-                        "Content-Type": undefined
-                    }
-                }
+                formData
             );
 
-            console.log(
-                "PERSON STORE RESPONSE:",
-                response.data
-            );
-
-            // 4. بررسی پاسخ
-            if (
-                !response.data ||
-                response.data.success !== true
-            ) {
+            if (response.data?.success !== true) {
                 throw new Error(
                     response.data?.message ||
-                    response.data?.error ||
-                    "ثبت اطلاعات پرسنل ناموفق بود."
+                    "ثبت اطلاعات ناموفق بود."
                 );
             }
 
-            // 5. اجرای تابع والد
             if (onFinish) {
                 await onFinish(response.data);
             }
 
-            // 6. آزادسازی پیش‌نمایش‌ها
-            persons.forEach(person => {
-                Object.values(person).forEach(value => {
-                    if (value?.preview) {
-                        releasePreview(value.preview);
-                    }
-                });
-            });
+            releaseAllPreviews();
 
-            // 7. پاک کردن فرم
-            setPersons([
-                createEmptyPerson()
-            ]);
+            setPersons([createEmptyPerson()]);
+            setEquipments([]);
 
-            alert("اطلاعات گروه پرسنلی با موفقیت ثبت شد.");
+            setSuccess("گروه پرسنلی با موفقیت ثبت شد.");
 
         } catch (err) {
+            console.error("PERSON SUBMIT ERROR:", err);
+            console.error("BACKEND RESPONSE:", err.response?.data);
 
-    console.error("========== PERSON SUBMIT ERROR ==========");
+            setError(getErrorMessage(err));
 
-    console.error("MESSAGE:", err.message);
-
-    console.error("STATUS:", err.response?.status);
-
-    console.error("BACKEND RESPONSE:", err.response?.data);
-
-    console.error(
-        "BACKEND ERROR:",
-        err.response?.data?.error
-    );
-
-    console.error(
-        "BACKEND STACK:",
-        err.response?.data?.stack
-    );
-
-    console.error("==========================================");
-
-    setError(
-        err.response?.data?.error ||
-        err.response?.data?.message ||
-        err.message ||
-        "خطا در ثبت اطلاعات"
-    );
-
-} finally {
-    setLoading(false);
-}
+        } finally {
+            submittingRef.current = false;
+            setLoading(false);
+        }
     };
 
-
     // =================================================
-    // نمایش ورودی مدارک
+    // FILE INPUT RENDER
     // =================================================
 
     const renderFileInput = (person, index, field) => {
@@ -606,30 +692,39 @@ export default function PersonForm({ onFinish }) {
                                 📄 {value.file.name}
                             </div>
                         )}
+
+                        <button
+                            type="button"
+                            onClick={() =>
+                                removeFile(index, field.name)
+                            }
+                            disabled={loading}
+                            className="mt-3 text-sm text-red-600 font-bold"
+                        >
+                            حذف فایل
+                        </button>
                     </div>
                 )}
             </div>
         );
     };
 
-
     // =================================================
-    // UI
+    // RENDER
     // =================================================
 
     return (
         <form
-            ref={formRef}
             onSubmit={submit}
             className="space-y-8"
             encType="multipart/form-data"
         >
 
-            {/* مشخصات اشخاص */}
+            {/* PERSONS */}
 
             {persons.map((person, index) => (
                 <div
-                    key={index}
+                    key={person._formId}
                     className="bg-white rounded-2xl shadow-xl border border-slate-200 p-8"
                 >
 
@@ -651,8 +746,7 @@ export default function PersonForm({ onFinish }) {
                         </div>
                     </div>
 
-
-                    {/* اطلاعات پایه */}
+                    {/* BASIC INFORMATION */}
 
                     <div className="grid md:grid-cols-2 gap-4">
 
@@ -672,7 +766,6 @@ export default function PersonForm({ onFinish }) {
                             />
                         </div>
 
-
                         <div>
                             <label className="font-bold mb-2 block">
                                 نام خانوادگی
@@ -688,7 +781,6 @@ export default function PersonForm({ onFinish }) {
                             />
                         </div>
 
-
                         <div>
                             <label className="font-bold mb-2 block">
                                 نام پدر
@@ -703,7 +795,6 @@ export default function PersonForm({ onFinish }) {
                             />
                         </div>
 
-
                         <div>
                             <label className="font-bold mb-2 block">
                                 کد ملی
@@ -717,7 +808,6 @@ export default function PersonForm({ onFinish }) {
                                 className="w-full border rounded-xl p-3"
                             />
                         </div>
-
 
                         <div>
                             <label className="font-bold mb-2 flex items-center gap-2">
@@ -734,15 +824,15 @@ export default function PersonForm({ onFinish }) {
                             />
                         </div>
 
-
                         <div>
                             <PersianDatePicker
                                 title="تاریخ تولد"
                                 value={person.birth_date}
-                                onChange={date => handleDate(index, date)}
+                                onChange={date =>
+                                    handleDate(index, date)
+                                }
                             />
                         </div>
-
 
                         <div>
                             <label className="font-bold mb-2 block">
@@ -757,7 +847,6 @@ export default function PersonForm({ onFinish }) {
                                 className="w-full border rounded-xl p-3"
                             />
                         </div>
-
 
                         <div>
                             <label className="font-bold mb-2 block">
@@ -777,6 +866,7 @@ export default function PersonForm({ onFinish }) {
                             </select>
                         </div>
 
+                        {/* WORK LOCATION */}
 
                         <div>
                             <label className="font-bold mb-2 flex items-center gap-2">
@@ -784,15 +874,61 @@ export default function PersonForm({ onFinish }) {
                                 محل کار
                             </label>
 
-                            <input
-                                name="workplace"
-                                value={person.workplace}
+                            <select
+                                name="work_location_id"
+                                value={person.work_location_id}
                                 onChange={e => handleChange(index, e)}
-                                disabled={loading}
-                                className="w-full border rounded-xl p-3"
-                            />
+                                disabled={loading || optionsLoading}
+                                className="w-full border rounded-xl p-3 bg-white"
+                            >
+                                <option value="">
+                                    {optionsLoading
+                                        ? "در حال دریافت اطلاعات..."
+                                        : "انتخاب محل کار"}
+                                </option>
+
+                                {workLocations.map(item => (
+                                    <option
+                                        key={item.id}
+                                        value={item.id}
+                                    >
+                                        {item.title || item.name}
+                                    </option>
+                                ))}
+                            </select>
                         </div>
 
+                        {/* RELATED DEPARTMENT */}
+
+                        <div>
+                            <label className="font-bold mb-2 flex items-center gap-2">
+                                <Building2 size={18} />
+                                اداره مرتبط
+                            </label>
+
+                            <select
+                                name="related_department_id"
+                                value={person.related_department_id}
+                                onChange={e => handleChange(index, e)}
+                                disabled={loading || optionsLoading}
+                                className="w-full border rounded-xl p-3 bg-white"
+                            >
+                                <option value="">
+                                    {optionsLoading
+                                        ? "در حال دریافت اطلاعات..."
+                                        : "انتخاب اداره مرتبط"}
+                                </option>
+
+                                {relatedDepartments.map(item => (
+                                    <option
+                                        key={item.id}
+                                        value={item.id}
+                                    >
+                                        {item.title || item.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
 
                         <div>
                             <label className="font-bold mb-2 flex items-center gap-2">
@@ -808,11 +944,9 @@ export default function PersonForm({ onFinish }) {
                                 className="w-full border rounded-xl p-3"
                             />
                         </div>
-
                     </div>
 
-
-                    {/* اطلاعات تکمیلی */}
+                    {/* ADDITIONAL INFORMATION */}
 
                     <div className="mt-5 grid md:grid-cols-2 gap-4">
 
@@ -828,9 +962,7 @@ export default function PersonForm({ onFinish }) {
                                 disabled={loading}
                                 className="w-full border rounded-xl p-3"
                             >
-                                <option value="">
-                                    انتخاب تابعیت
-                                </option>
+                                <option value="">انتخاب تابعیت</option>
 
                                 {nationalities.map(item => (
                                     <option key={item} value={item}>
@@ -839,7 +971,6 @@ export default function PersonForm({ onFinish }) {
                                 ))}
                             </select>
                         </div>
-
 
                         <div>
                             <label className="font-bold mb-2 block">
@@ -853,9 +984,7 @@ export default function PersonForm({ onFinish }) {
                                 disabled={loading}
                                 className="w-full border rounded-xl p-3"
                             >
-                                <option value="">
-                                    انتخاب مذهب
-                                </option>
+                                <option value="">انتخاب مذهب</option>
 
                                 {religions.map(item => (
                                     <option key={item} value={item}>
@@ -865,31 +994,29 @@ export default function PersonForm({ onFinish }) {
                             </select>
                         </div>
 
+                        <div>
+                            <label className="font-bold mb-2 block">
+                                مقطع تحصیلی
+                            </label>
 
-                      <div>
-    <label className="font-bold mb-2 block">
-        مقطع تحصیلی
-    </label>
+                            <select
+                                name="education"
+                                value={person.education}
+                                onChange={e => handleChange(index, e)}
+                                disabled={loading}
+                                className="w-full border rounded-xl p-3"
+                            >
+                                <option value="">
+                                    انتخاب مقطع تحصیلی
+                                </option>
 
-    <select
-        name="education"
-        value={person.education}
-        onChange={e => handleChange(index, e)}
-        disabled={loading}
-        className="w-full border rounded-xl p-3 bg-white"
-    >
-        <option value="">
-            انتخاب مقطع تحصیلی
-        </option>
-
-        {educationLevels.map(item => (
-            <option key={item} value={item}>
-                {item}
-            </option>
-        ))}
-    </select>
-</div>
-
+                                {educationLevels.map(item => (
+                                    <option key={item} value={item}>
+                                        {item}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
 
                         <div className="md:col-span-2">
                             <label className="font-bold mb-2 block">
@@ -914,11 +1041,9 @@ export default function PersonForm({ onFinish }) {
                                 ))}
                             </select>
                         </div>
-
                     </div>
 
-
-                    {/* آدرس */}
+                    {/* ADDRESS */}
 
                     <div className="mt-5">
                         <label className="font-bold mb-2 flex items-center gap-2">
@@ -936,11 +1061,9 @@ export default function PersonForm({ onFinish }) {
                         />
                     </div>
 
-
                     <hr className="my-8" />
 
-
-                    {/* مدارک */}
+                    {/* DOCUMENTS */}
 
                     <h2 className="text-xl font-bold text-blue-900 mb-5">
                         📁 مدارک هویتی
@@ -952,25 +1075,108 @@ export default function PersonForm({ onFinish }) {
                         )}
                     </div>
 
-
-                    {/* حذف شخص */}
+                    {/* REMOVE PERSON */}
 
                     {persons.length > 1 && (
                         <button
                             type="button"
                             onClick={() => removePerson(index)}
                             disabled={loading}
-                            className="mt-6 px-5 py-2 rounded-xl bg-red-600 text-white disabled:opacity-50"
+                            className="mt-6 px-5 py-2 rounded-xl bg-red-600 text-white disabled:opacity-50 flex items-center gap-2"
                         >
+                            <Trash2 size={18} />
                             حذف این فرد
                         </button>
                     )}
-
                 </div>
             ))}
 
+            {/* EQUIPMENTS */}
 
-            {/* پیام خطا */}
+            <div className="bg-white rounded-2xl shadow-xl border border-slate-200 p-8">
+
+                <div className="flex items-center justify-between mb-6">
+                    <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
+                        <Package size={22} />
+                        تجهیزات گروه
+                    </h2>
+
+                    <button
+                        type="button"
+                        onClick={addEquipment}
+                        disabled={loading}
+                        className="px-4 py-2 rounded-xl bg-blue-800 text-white flex items-center gap-2"
+                    >
+                        <Plus size={18} />
+                        افزودن تجهیزات
+                    </button>
+                </div>
+
+                {equipments.length === 0 && (
+                    <p className="text-slate-500 text-center py-5">
+                        هنوز تجهیزاتی برای این گروه ثبت نشده است.
+                    </p>
+                )}
+
+                <div className="space-y-4">
+                    {equipments.map((item, index) => (
+                        <div
+                            key={index}
+                            className="grid md:grid-cols-3 gap-3 border rounded-xl p-4"
+                        >
+                            <input
+                                name="title"
+                                value={item.title}
+                                onChange={e =>
+                                    handleEquipmentChange(index, e)
+                                }
+                                placeholder="عنوان تجهیزات"
+                                disabled={loading}
+                                className="border rounded-xl p-3"
+                            />
+
+                            <input
+                                type="number"
+                                min="1"
+                                name="quantity"
+                                value={item.quantity}
+                                onChange={e =>
+                                    handleEquipmentChange(index, e)
+                                }
+                                placeholder="تعداد"
+                                disabled={loading}
+                                className="border rounded-xl p-3"
+                            />
+
+                            <div className="flex gap-2">
+                                <input
+                                    name="description"
+                                    value={item.description}
+                                    onChange={e =>
+                                        handleEquipmentChange(index, e)
+                                    }
+                                    placeholder="توضیحات"
+                                    disabled={loading}
+                                    className="border rounded-xl p-3 flex-1 min-w-0"
+                                />
+
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        removeEquipment(index)
+                                    }
+                                    disabled={loading}
+                                    className="px-3 rounded-xl bg-red-100 text-red-700"
+                                >
+                                    <Trash2 size={18} />
+                                </button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            {/* ERROR */}
 
             {error && (
                 <div className="p-4 rounded-xl bg-red-100 border border-red-300 text-red-700 font-medium">
@@ -978,8 +1184,15 @@ export default function PersonForm({ onFinish }) {
                 </div>
             )}
 
+            {/* SUCCESS */}
 
-            {/* دکمه‌ها */}
+            {success && (
+                <div className="p-4 rounded-xl bg-green-100 border border-green-300 text-green-700 font-medium">
+                    {success}
+                </div>
+            )}
+
+            {/* ACTION BUTTONS */}
 
             <div className="flex flex-wrap gap-4 justify-end">
 
@@ -987,11 +1200,11 @@ export default function PersonForm({ onFinish }) {
                     type="button"
                     onClick={addPerson}
                     disabled={loading}
-                    className="px-6 py-3 rounded-xl bg-blue-800 text-white hover:bg-blue-900 disabled:opacity-50"
+                    className="px-6 py-3 rounded-xl bg-blue-800 text-white hover:bg-blue-900 disabled:opacity-50 flex items-center gap-2"
                 >
-                    + افزودن نفر جدید
+                    <Plus size={18} />
+                    افزودن نفر جدید
                 </button>
-
 
                 <button
                     type="submit"
@@ -1002,9 +1215,7 @@ export default function PersonForm({ onFinish }) {
                         ? "در حال ثبت..."
                         : "ثبت اولیه گروه"}
                 </button>
-
             </div>
-
         </form>
     );
 }

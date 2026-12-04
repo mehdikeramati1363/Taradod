@@ -19,8 +19,7 @@ import {
     CheckCircle2,
     Search,
     RefreshCw,
-    FileText,
-    LayoutDashboard
+    FileText
 } from "lucide-react";
 
 // =====================================================
@@ -61,11 +60,6 @@ const appendUnique = (previous, incoming) => {
     return Array.from(map.values());
 };
 
-const removeFileObjects = (item) => {
-    const { photo, personal_photo, ...rest } = item;
-    return rest;
-};
-
 const formatDate = (date) => {
     if (!date) return "-";
 
@@ -90,6 +84,9 @@ export default function Home() {
     const [vehicles, setVehicles] = useState([]);
     const [equipments, setEquipments] = useState([]);
 
+    const [workLocations, setWorkLocations] = useState([]);
+    const [relatedDepartments, setRelatedDepartments] = useState([]);
+
     const [activeSection, setActiveSection] = useState("dashboard");
 
     const [modal, setModal] = useState(null);
@@ -105,51 +102,149 @@ export default function Home() {
     const [lastUpdate, setLastUpdate] = useState(null);
 
     // -------------------------------------------------
+    // LOAD PERSON OPTIONS
+    // -------------------------------------------------
+
+    const loadPersonOptions = useCallback(async () => {
+        try {
+            const [
+                locationsResponse,
+                departmentsResponse
+            ] = await Promise.all([
+                api.get("/work-locations"),
+                api.get("/related-departments")
+            ]);
+
+            setWorkLocations(
+                extractRecords(locationsResponse, "workLocations")
+            );
+
+            setRelatedDepartments(
+                extractRecords(departmentsResponse, "relatedDepartments")
+            );
+
+        } catch (err) {
+            console.error("LOAD PERSON OPTIONS ERROR:", err);
+        }
+    }, []);
+
+    // -------------------------------------------------
     // LOAD ALL DATA FROM DATABASE
     // -------------------------------------------------
 
-const loadAllData = async () => {
+   const loadAllData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    const requests = [
+        {
+            name: "پرسنل",
+            url: "/persons",
+            key: "persons",
+            setter: setPersons
+        },
+        {
+            name: "خودروها",
+            url: "/vehicles",
+            key: "vehicles",
+            setter: setVehicles
+        },
+        {
+            name: "تجهیزات",
+            url: "/equipments",
+            key: "equipments",
+            setter: setEquipments
+        }
+    ];
+
     try {
-        setLoading(true);
+        const results = await Promise.allSettled(
+            requests.map(item => api.get(item.url))
+        );
 
-        const response = await api.get("/persons");
+        const errors = [];
 
-        if (response.data.success) {
-            setPersons(response.data.data || []);
+        results.forEach((result, index) => {
+            const request = requests[index];
+
+            if (result.status === "fulfilled") {
+                const response = result.value;
+
+                if (response.data?.success === false) {
+                    errors.push(
+                        `${request.name}: ${response.data.message}`
+                    );
+                    return;
+                }
+
+                request.setter(
+                    extractRecords(response, request.key)
+                );
+
+            } else {
+                const err = result.reason;
+
+                console.error(
+                    `${request.name} ERROR:`,
+                    err.response?.data || err
+                );
+
+                errors.push(
+                    `${request.name}: ${
+                        err.response?.data?.message ||
+                        err.message ||
+                        "خطای دریافت اطلاعات"
+                    }`
+                );
+            }
+        });
+
+        if (errors.length > 0) {
+            setError(errors.join(" | "));
         }
 
-    } catch (error) {
-        console.error("LOAD PERSONS ERROR:", error);
-        setError("دریافت اطلاعات پرسنل ناموفق بود.");
+        setLastUpdate(new Date());
+
+    } catch (err) {
+        console.error("LOAD ALL DATA ERROR:", err);
+        setError("خطا در دریافت اطلاعات از سرور");
+
     } finally {
         setLoading(false);
     }
-};
-
-useEffect(() => {
-    loadAllData();
 }, []);
+
+    // -------------------------------------------------
+    // INITIAL LOAD
+    // -------------------------------------------------
+
+    useEffect(() => {
+        loadAllData();
+        loadPersonOptions();
+    }, [loadAllData, loadPersonOptions]);
 
     // -------------------------------------------------
     // SEARCH GROUP
     // -------------------------------------------------
 
     const handleSearchGroup = async (query) => {
-        const searchText = String(query || "").trim();
+        const searchValue = String(query || "").trim();
 
-        if (!searchText) {
+        if (!searchValue) {
             throw new Error("شناسه گروه را وارد کنید.");
         }
 
         try {
             const response = await api.get("/groups/search", {
-                params: { q: searchText }
+                params: { q: searchValue }
             });
 
             const payload = response.data;
 
             if (payload?.success === false) {
-                throw new Error(payload.message || "خطا در جست‌وجوی گروه");
+                throw new Error(
+                    payload.message || "خطا در جست‌وجوی گروه"
+                );
             }
 
             const groups = Array.isArray(payload?.data)
@@ -165,7 +260,9 @@ useEffect(() => {
             }
 
             if (groups.length > 1) {
-                throw new Error("چند گروه پیدا شد؛ شناسه دقیق گروه را وارد کنید.");
+                throw new Error(
+                    "چند گروه پیدا شد؛ شناسه دقیق گروه را وارد کنید."
+                );
             }
 
             const group = groups[0];
@@ -186,7 +283,10 @@ useEffect(() => {
             return normalizedGroup;
 
         } catch (err) {
-            console.error("GROUP SEARCH ERROR:", err.response?.data || err);
+            console.error(
+                "GROUP SEARCH ERROR:",
+                err.response?.data || err
+            );
 
             throw new Error(
                 err.response?.data?.message ||
@@ -202,19 +302,25 @@ useEffect(() => {
 
     const finishPerson = async (createdPersons) => {
         try {
-            const savedPersons = extractRecords(createdPersons, "persons");
+            const savedPersons = extractRecords(
+                createdPersons,
+                "persons"
+            );
 
             if (savedPersons.length === 0) {
-                throw new Error("اطلاعات اشخاص از پاسخ سرور دریافت نشد.");
+                throw new Error(
+                    "اطلاعات اشخاص از پاسخ سرور دریافت نشد."
+                );
             }
 
-            setPersons(previous => appendUnique(previous, savedPersons));
+            setPersons(previous =>
+                appendUnique(previous, savedPersons)
+            );
 
             setLastUpdate(new Date());
             setModal(null);
             setSelectedPerson(null);
             setSelectedGroup(null);
-
             setActiveSection("persons");
 
             await loadAllData();
@@ -228,15 +334,19 @@ useEffect(() => {
 
     // -------------------------------------------------
     // UPDATE PERSON
-    // توجه: درخواست PUT/PATCH باید در PersonForm انجام شود.
     // -------------------------------------------------
 
     const finishPersonUpdate = async (updatedPerson) => {
         try {
-            const saved = extractRecords(updatedPerson, "persons")[0];
+            const saved = extractRecords(
+                updatedPerson,
+                "persons"
+            )[0];
 
             if (!saved?.id) {
-                throw new Error("اطلاعات شخص به‌روزشده معتبر نیست.");
+                throw new Error(
+                    "اطلاعات شخص به‌روزشده معتبر نیست."
+                );
             }
 
             setPersons(previous =>
@@ -278,22 +388,32 @@ useEffect(() => {
             person.last_name
         ].filter(Boolean).join(" ");
 
-        if (!window.confirm(`آیا از حذف ${fullName || "این شخص"} اطمینان دارید؟`)) {
+        if (!window.confirm(
+            `آیا از حذف ${fullName || "این شخص"} اطمینان دارید؟`
+        )) {
             return;
         }
 
         try {
-            const response = await api.delete(`/persons/${person.id}`);
+            const response = await api.delete(
+                `/persons/${person.id}`
+            );
 
             if (response.data?.success === false) {
-                throw new Error(response.data.message || "حذف ناموفق بود.");
+                throw new Error(
+                    response.data.message || "حذف ناموفق بود."
+                );
             }
 
             setPersons(previous =>
-                previous.filter(item => String(item.id) !== String(person.id))
+                previous.filter(
+                    item => String(item.id) !== String(person.id)
+                )
             );
 
-            if (String(selectedPerson?.id) === String(person.id)) {
+            if (
+                String(selectedPerson?.id) === String(person.id)
+            ) {
                 setSelectedPerson(null);
                 setModal(null);
             }
@@ -325,7 +445,10 @@ useEffect(() => {
                 throw new Error("گروه پرسنلی انتخاب نشده است.");
             }
 
-            if (!Array.isArray(vehiclesData) || vehiclesData.length === 0) {
+            if (
+                !Array.isArray(vehiclesData) ||
+                vehiclesData.length === 0
+            ) {
                 throw new Error("اطلاعات خودرو ارسال نشده است.");
             }
 
@@ -333,61 +456,85 @@ useEffect(() => {
 
             formData.append("group_uuid", group.group_uuid);
 
-            const vehiclePayload = vehiclesData.map((vehicle, index) => {
-                if (!vehicle.type?.trim()) {
-                    throw new Error(`نوع خودروی شماره ${index + 1} مشخص نیست.`);
-                }
-
-                if (!vehicle.plate?.trim()) {
-                    throw new Error(`پلاک خودروی شماره ${index + 1} مشخص نیست.`);
-                }
-
-                if (vehicle.assignment_type === "person") {
-                    const personExists = group.persons?.some(
-                        person =>
-                            Number(person.id) === Number(vehicle.assigned_person_id)
-                    );
-
-                    if (!personExists) {
+            const vehiclePayload = vehiclesData.map(
+                (vehicle, index) => {
+                    if (!vehicle.type?.trim()) {
                         throw new Error(
-                            `شخص مسئول خودروی شماره ${index + 1} عضو این گروه نیست.`
+                            `نوع خودروی شماره ${index + 1} مشخص نیست.`
                         );
                     }
+
+                    if (!vehicle.plate?.trim()) {
+                        throw new Error(
+                            `پلاک خودروی شماره ${index + 1} مشخص نیست.`
+                        );
+                    }
+
+                    if (vehicle.assignment_type === "person") {
+                        const personExists = group.persons?.some(
+                            person =>
+                                Number(person.id) ===
+                                Number(vehicle.assigned_person_id)
+                        );
+
+                        if (!personExists) {
+                            throw new Error(
+                                `شخص مسئول خودروی شماره ${index + 1} عضو این گروه نیست.`
+                            );
+                        }
+                    }
+
+                    return {
+                        group_uuid: group.group_uuid,
+                        car_type: vehicle.type.trim(),
+                        plate: vehicle.plate.trim(),
+                        chassis: vehicle.chassis?.trim() || null,
+                        color: vehicle.color?.trim() || null,
+                        model: vehicle.model?.trim() || null,
+                        assignment_type:
+                            vehicle.assignment_type || "group",
+                        assigned_person_id:
+                            vehicle.assignment_type === "person"
+                                ? Number(vehicle.assigned_person_id)
+                                : null
+                    };
                 }
+            );
 
-                return {
-                    group_uuid: group.group_uuid,
-                    car_type: vehicle.type.trim(),
-                    plate: vehicle.plate.trim(),
-                    chassis: vehicle.chassis?.trim() || null,
-                    color: vehicle.color?.trim() || null,
-                    model: vehicle.model?.trim() || null,
-                    assignment_type: vehicle.assignment_type || "group",
-                    assigned_person_id:
-                        vehicle.assignment_type === "person"
-                            ? Number(vehicle.assigned_person_id)
-                            : null
-                };
-            });
-
-            formData.append("vehicles", JSON.stringify(vehiclePayload));
+            formData.append(
+                "vehicles",
+                JSON.stringify(vehiclePayload)
+            );
 
             vehiclesData.forEach((vehicle, index) => {
                 if (vehicle.photo instanceof File) {
-                    formData.append(`vehicles[${index}][photo]`, vehicle.photo);
+                    formData.append(
+                        `vehicles[${index}][photo]`,
+                        vehicle.photo
+                    );
                 }
             });
 
-            const response = await api.post("/vehicles", formData);
+            const response = await api.post(
+                "/vehicles",
+                formData
+            );
 
             if (response.data?.success === false) {
-                throw new Error(response.data.message || "ثبت خودرو ناموفق بود.");
+                throw new Error(
+                    response.data.message || "ثبت خودرو ناموفق بود."
+                );
             }
 
-            const saved = extractRecords(response.data, "vehicles");
+            const saved = extractRecords(
+                response.data,
+                "vehicles"
+            );
 
             if (saved.length) {
-                setVehicles(previous => appendUnique(previous, saved));
+                setVehicles(previous =>
+                    appendUnique(previous, saved)
+                );
             }
 
             setLastUpdate(new Date());
@@ -402,7 +549,10 @@ useEffect(() => {
             return response.data;
 
         } catch (err) {
-            console.error("VEHICLE REGISTRATION ERROR:", err.response?.data || err);
+            console.error(
+                "VEHICLE REGISTRATION ERROR:",
+                err.response?.data || err
+            );
 
             alert(
                 err.response?.data?.message ||
@@ -432,20 +582,33 @@ useEffect(() => {
 
             const formData = new FormData();
 
-            formData.append("group_uuid", selected.group_uuid);
+            formData.append(
+                "group_uuid",
+                selected.group_uuid
+            );
 
             let photoIndex = 0;
 
             const equipmentPayload = data.map((item, index) => {
-                const title = String(item.title || item.name || "").trim();
+                const title = String(
+                    item.title || item.name || ""
+                ).trim();
+
                 const quantity = Number(item.quantity);
 
                 if (!title) {
-                    throw new Error(`عنوان تجهیز شماره ${index + 1} الزامی است.`);
+                    throw new Error(
+                        `عنوان تجهیز شماره ${index + 1} الزامی است.`
+                    );
                 }
 
-                if (!Number.isInteger(quantity) || quantity < 1) {
-                    throw new Error(`تعداد تجهیز شماره ${index + 1} معتبر نیست.`);
+                if (
+                    !Number.isInteger(quantity) ||
+                    quantity < 1
+                ) {
+                    throw new Error(
+                        `تعداد تجهیز شماره ${index + 1} معتبر نیست.`
+                    );
                 }
 
                 let currentPhotoIndex = null;
@@ -465,18 +628,32 @@ useEffect(() => {
                 };
             });
 
-            formData.append("equipments", JSON.stringify(equipmentPayload));
+            formData.append(
+                "equipments",
+                JSON.stringify(equipmentPayload)
+            );
 
-            const response = await api.post("/equipments", formData);
+            const response = await api.post(
+                "/equipments",
+                formData
+            );
 
             if (response.data?.success === false) {
-                throw new Error(response.data.message || "ثبت تجهیزات ناموفق بود.");
+                throw new Error(
+                    response.data.message ||
+                    "ثبت تجهیزات ناموفق بود."
+                );
             }
 
-            const saved = extractRecords(response.data, "equipments");
+            const saved = extractRecords(
+                response.data,
+                "equipments"
+            );
 
             if (saved.length) {
-                setEquipments(previous => appendUnique(previous, saved));
+                setEquipments(previous =>
+                    appendUnique(previous, saved)
+                );
             }
 
             setLastUpdate(new Date());
@@ -491,7 +668,10 @@ useEffect(() => {
             return response.data;
 
         } catch (err) {
-            console.error("SAVE EQUIPMENT ERROR:", err.response?.data || err);
+            console.error(
+                "SAVE EQUIPMENT ERROR:",
+                err.response?.data || err
+            );
 
             alert(
                 err.response?.data?.message ||
@@ -538,7 +718,9 @@ useEffect(() => {
             person.national_code,
             person.mobile,
             person.group_uuid
-        ].some(value => String(value || "").toLowerCase().includes(search))
+        ].some(value =>
+            String(value || "").toLowerCase().includes(search)
+        )
     );
 
     const filteredVehicles = vehicles.filter(vehicle =>
@@ -549,7 +731,9 @@ useEffect(() => {
             vehicle.model,
             vehicle.color,
             vehicle.group_uuid
-        ].some(value => String(value || "").toLowerCase().includes(search))
+        ].some(value =>
+            String(value || "").toLowerCase().includes(search)
+        )
     );
 
     const filteredEquipments = equipments.filter(item =>
@@ -558,7 +742,9 @@ useEffect(() => {
             item.name,
             item.description,
             item.group_uuid
-        ].some(value => String(value || "").toLowerCase().includes(search))
+        ].some(value =>
+            String(value || "").toLowerCase().includes(search)
+        )
     );
 
     // -------------------------------------------------
@@ -588,16 +774,22 @@ useEffect(() => {
         }
     };
 
-    const currentPage = pageInfo[activeSection] || pageInfo.dashboard;
+    const currentPage =
+        pageInfo[activeSection] || pageInfo.dashboard;
 
     // -------------------------------------------------
     // DOCUMENTS
     // -------------------------------------------------
 
     const allDocuments = persons.flatMap(person =>
-        (Array.isArray(person.documents) ? person.documents : []).map(document => ({
+        (
+            Array.isArray(person.documents)
+                ? person.documents
+                : []
+        ).map(document => ({
             ...document,
-            personName: `${person.first_name || ""} ${person.last_name || ""}`.trim()
+            personName:
+                `${person.first_name || ""} ${person.last_name || ""}`.trim()
         }))
     );
 
@@ -607,7 +799,9 @@ useEffect(() => {
             document.file_name,
             document.file_type,
             document.file_path
-        ].some(value => String(value || "").toLowerCase().includes(search))
+        ].some(value =>
+            String(value || "").toLowerCase().includes(search)
+        )
     );
 
     // =================================================
@@ -625,7 +819,11 @@ useEffect(() => {
                     setError("");
                 }}
                 onLogout={() => {
-                    if (window.confirm("آیا می‌خواهید از سامانه خارج شوید؟")) {
+                    if (
+                        window.confirm(
+                            "آیا می‌خواهید از سامانه خارج شوید؟"
+                        )
+                    ) {
                         localStorage.removeItem("token");
                         window.location.href = "/login";
                     }
@@ -681,7 +879,10 @@ useEffect(() => {
                             border border-slate-200 shadow-sm
                             text-sm text-slate-500
                         ">
-                            <CheckCircle2 size={18} className="text-green-600" />
+                            <CheckCircle2
+                                size={18}
+                                className="text-green-600"
+                            />
                             <span>
                                 {lastUpdate
                                     ? formatDate(lastUpdate)
@@ -700,7 +901,10 @@ useEffect(() => {
                         p-4 rounded-xl bg-red-50
                         border border-red-200 text-red-700
                     ">
-                        <AlertCircle size={21} className="shrink-0 mt-0.5" />
+                        <AlertCircle
+                            size={21}
+                            className="shrink-0 mt-0.5"
+                        />
                         <span className="text-sm">{error}</span>
                     </div>
                 )}
@@ -713,7 +917,10 @@ useEffect(() => {
                         rounded-xl bg-blue-50 border border-blue-100
                         p-4 text-blue-800
                     ">
-                        <RefreshCw size={18} className="animate-spin" />
+                        <RefreshCw
+                            size={18}
+                            className="animate-spin"
+                        />
                         <span className="text-sm font-semibold">
                             در حال دریافت اطلاعات از سرور...
                         </span>
@@ -793,7 +1000,7 @@ useEffect(() => {
                     </>
                 )}
 
-                {/* SEARCH BAR FOR LIST PAGES */}
+                {/* SEARCH BAR */}
 
                 {activeSection !== "dashboard" && (
                     <div className="
@@ -810,12 +1017,17 @@ useEffect(() => {
                             rounded-xl px-4 py-3
                             w-full md:max-w-md
                         ">
-                            <Search size={19} className="text-slate-400" />
+                            <Search
+                                size={19}
+                                className="text-slate-400"
+                            />
 
                             <input
                                 type="text"
                                 value={searchText}
-                                onChange={e => setSearchText(e.target.value)}
+                                onChange={e =>
+                                    setSearchText(e.target.value)
+                                }
                                 placeholder="جست‌وجو در اطلاعات..."
                                 className="
                                     bg-transparent outline-none
@@ -1136,6 +1348,8 @@ useEffect(() => {
                         selectedGroup={selectedGroup}
                         onGroupSelect={setSelectedGroup}
                         onSearchGroup={handleSearchGroup}
+                        workLocations={workLocations}
+                        relatedDepartments={relatedDepartments}
                     />
                 </Modal>
             )}
@@ -1156,6 +1370,8 @@ useEffect(() => {
                         selectedGroup={selectedGroup}
                         onGroupSelect={setSelectedGroup}
                         onSearchGroup={handleSearchGroup}
+                        workLocations={workLocations}
+                        relatedDepartments={relatedDepartments}
                     />
                 </Modal>
             )}

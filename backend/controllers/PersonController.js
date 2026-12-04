@@ -16,7 +16,7 @@ const {
 
 
 // =====================================================
-// ابزارهای کمکی
+// HELPER FUNCTIONS
 // =====================================================
 
 function createError(message, statusCode = 400) {
@@ -53,7 +53,7 @@ function getUploadedFiles(req) {
     }
 
     if (req.files && typeof req.files === 'object') {
-        return Object.values(req.files).flat();
+        return Object.values(req.files).flat().filter(Boolean);
     }
 
     if (req.file) {
@@ -66,7 +66,7 @@ function getUploadedFiles(req) {
 
 async function removeUploadedFiles(files) {
     for (const file of files) {
-        if (!file?.path) continue;
+        if (!file || !file.path) continue;
 
         try {
             await fs.promises.unlink(file.path);
@@ -129,8 +129,30 @@ async function getGroupEquipments(groupUuid, transaction = null) {
 }
 
 
+function getErrorStatus(error) {
+    if (error.statusCode) {
+        return error.statusCode;
+    }
+
+    if (
+        error.name === 'SequelizeUniqueConstraintError'
+    ) {
+        return 409;
+    }
+
+    if (
+        error.name === 'SequelizeValidationError' ||
+        error.name === 'SequelizeDatabaseError'
+    ) {
+        return 400;
+    }
+
+    return 500;
+}
+
+
 // =====================================================
-// گزارش ساختار مدل
+// MODEL INFORMATION
 // =====================================================
 
 function logPersonModel() {
@@ -162,7 +184,7 @@ logPersonModel();
 
 
 // =====================================================
-// دریافت یک شخص
+// SHOW PERSON
 // GET /api/persons/:id
 // =====================================================
 
@@ -178,6 +200,7 @@ exports.show = async (req, res) => {
         }
 
         const item = person.toJSON();
+
         item.photo = item.photo || null;
 
         item.documents = await getPersonDocuments(person.id);
@@ -193,7 +216,9 @@ exports.show = async (req, res) => {
 
         item.personal_image = photo
             ? `/${photo.file_path.replace(/^\/+/, '')}`
-            : null;
+            : item.photo
+                ? `/${item.photo.replace(/^\/+/, '')}`
+                : null;
 
         return res.status(200).json({
             success: true,
@@ -213,7 +238,7 @@ exports.show = async (req, res) => {
 
 
 // =====================================================
-// دریافت فهرست اشخاص
+// INDEX PERSONS
 // GET /api/persons
 // =====================================================
 
@@ -240,7 +265,9 @@ exports.index = async (req, res) => {
 
             item.personal_image = photo
                 ? `/${photo.file_path.replace(/^\/+/, '')}`
-                : null;
+                : item.photo
+                    ? `/${item.photo.replace(/^\/+/, '')}`
+                    : null;
 
             return item;
         });
@@ -264,12 +291,12 @@ exports.index = async (req, res) => {
 
 
 // =====================================================
-// ثبت گروه پرسنلی
+// STORE PERSON GROUP
 // POST /api/persons
 //
-// بدون request_id
-// تولید خودکار group_uuid
-// اولین شخص = سرگروه
+// First person = Leader
+// One group_uuid for all persons
+// No request_id required
 // =====================================================
 
 exports.store = async (req, res) => {
@@ -289,42 +316,30 @@ exports.store = async (req, res) => {
             req.headers['content-type']
         );
 
-        console.log('PERSON MODEL:', {
-            name: Person.name,
-            table: Person.getTableName(),
-            requestIdAllowNull:
-                Person.rawAttributes.request_id?.allowNull,
-            groupUuidAllowNull:
-                Person.rawAttributes.group_uuid?.allowNull
-        });
-
         // ---------------------------------------------
-        // 1. دریافت فایل‌ها
+        // 1. GET UPLOADED FILES
         // ---------------------------------------------
 
         currentOperation = 'READ UPLOADED FILES';
 
-     
+        uploadedFiles = getUploadedFiles(req);
 
-
-        // دریافت فایل‌های آپلودشده
-const uploadedFiles = getUploadedFiles(req);
-
-// بررسی فایل‌هایی که از React به بک‌اند رسیده‌اند
-console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
-    fieldname: file.fieldname,
-    originalname: file.originalname,
-    path: file.path,
-    mimetype: file.mimetype
-})));
-
-// ادامه کد ثبت اشخاص و ذخیره فایل‌ها
+        console.log(
+            'UPLOADED FILES:',
+            uploadedFiles.map(file => ({
+                fieldname: file.fieldname,
+                originalname: file.originalname,
+                path: file.path,
+                mimetype: file.mimetype,
+                size: file.size
+            }))
+        );
 
         console.log('BODY:', req.body);
         console.log('FILES COUNT:', uploadedFiles.length);
 
         // ---------------------------------------------
-        // 2. دریافت اطلاعات اشخاص
+        // 2. PARSE PERSON DATA
         // ---------------------------------------------
 
         currentOperation = 'PARSE PERSON DATA';
@@ -345,7 +360,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         }
 
         // ---------------------------------------------
-        // 3. دریافت تجهیزات
+        // 3. PARSE EQUIPMENT DATA
         // ---------------------------------------------
 
         currentOperation = 'PARSE EQUIPMENT DATA';
@@ -363,7 +378,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         }
 
         // ---------------------------------------------
-        // 4. اعتبارسنجی اشخاص
+        // 4. VALIDATE PERSONS
         // ---------------------------------------------
 
         currentOperation = 'VALIDATE PERSON DATA';
@@ -402,7 +417,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         }
 
         // ---------------------------------------------
-        // 5. اعتبارسنجی تجهیزات
+        // 5. VALIDATE EQUIPMENTS
         // ---------------------------------------------
 
         currentOperation = 'VALIDATE EQUIPMENT DATA';
@@ -436,7 +451,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         }
 
         // ---------------------------------------------
-        // 6. اعتبارسنجی فایل‌ها
+        // 6. VALIDATE FILES
         // ---------------------------------------------
 
         currentOperation = 'VALIDATE UPLOADED FILES';
@@ -474,7 +489,11 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
                 );
             }
 
-            if (!personsData[fileInfo.index]) {
+            if (
+                !Number.isSafeInteger(fileInfo.index) ||
+                fileInfo.index < 0 ||
+                !personsData[fileInfo.index]
+            ) {
                 throw createError(
                     `فایل ${file.originalname} به شخص معتبری متصل نیست.`
                 );
@@ -482,7 +501,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         }
 
         // ---------------------------------------------
-        // 7. تولید شناسه گروه
+        // 7. GENERATE GROUP UUID
         // ---------------------------------------------
 
         currentOperation = 'GENERATE GROUP UUID';
@@ -494,7 +513,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         console.log('EQUIPMENT COUNT:', equipments.length);
 
         // ---------------------------------------------
-        // 8. شروع تراکنش
+        // 8. START TRANSACTION
         // ---------------------------------------------
 
         currentOperation = 'START TRANSACTION';
@@ -502,7 +521,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         transaction = await sequelize.transaction();
 
         // ---------------------------------------------
-        // 9. ثبت اشخاص
+        // 9. CREATE PERSONS
         // ---------------------------------------------
 
         currentOperation = 'CREATE PERSONS';
@@ -550,7 +569,6 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
                 {
                     firstname: personPayload.firstname,
                     lastname: personPayload.lastname,
-                    national_code: personPayload.national_code,
                     group_uuid: groupUuid,
                     is_leader: personPayload.is_leader
                 }
@@ -558,9 +576,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
 
             const person = await Person.create(
                 personPayload,
-                {
-                    transaction
-                }
+                { transaction }
             );
 
             savedPersons.push(person);
@@ -576,7 +592,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         const leader = savedPersons[0];
 
         // ---------------------------------------------
-        // 10. ثبت تجهیزات گروه
+        // 10. CREATE GROUP EQUIPMENTS
         // ---------------------------------------------
 
         currentOperation = 'CREATE EQUIPMENTS';
@@ -592,11 +608,6 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
                 description: item.description || null
             }));
 
-            console.log(
-                'CREATING EQUIPMENTS:',
-                equipmentRecords
-            );
-
             savedEquipments = await Equipment.bulkCreate(
                 equipmentRecords,
                 {
@@ -604,19 +615,15 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
                     validate: true
                 }
             );
-
-            console.log(
-                'EQUIPMENTS SAVED:',
-                savedEquipments.length
-            );
         }
 
-        // ---------------------------------------------
-        // 11. اتصال فایل‌ها به اشخاص
-        // ---------------------------------------------
+        console.log(
+            'EQUIPMENTS SAVED:',
+            savedEquipments.length
+        );
 
         // ---------------------------------------------
-        // 11. اتصال فایل‌ها به اشخاص و ذخیره عکس پرسنلی
+        // 11. CREATE PERSON DOCUMENTS
         // ---------------------------------------------
 
         currentOperation = 'CREATE DOCUMENTS';
@@ -629,44 +636,40 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
 
             const person = savedPersons[fileInfo.index];
 
+            const storedPath = getStoredFilePath(file);
+
             const documentPayload = {
                 person_id: person.id,
                 file_name: file.originalname,
-                file_path: getStoredFilePath(file),
+                file_path: storedPath,
                 file_type: file.mimetype,
                 file_size: file.size
             };
 
-            console.log(
-                'CREATING DOCUMENT:',
-                documentPayload
-            );
-
             const document = await Document.create(
                 documentPayload,
-                {
-                    transaction
-                }
+                { transaction }
             );
 
             savedDocuments.push(document);
 
-            // ذخیره مسیر عکس پرسنلی در جدول persons
+            // -----------------------------------------
+            // SAVE PERSONAL PHOTO
+            // -----------------------------------------
+
             if (fileInfo.field === 'personal_photo') {
 
                 await person.update(
                     {
-                        photo: documentPayload.file_path
+                        photo: storedPath
                     },
-                    {
-                        transaction
-                    }
+                    { transaction }
                 );
 
                 console.log(
                     'PERSON PHOTO SAVED:',
                     person.id,
-                    person.photo
+                    storedPath
                 );
             }
 
@@ -680,9 +683,8 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
             );
         }
 
-
         // ---------------------------------------------
-        // 12. ثبت نهایی تراکنش
+        // 12. COMMIT TRANSACTION
         // ---------------------------------------------
 
         currentOperation = 'COMMIT TRANSACTION';
@@ -698,7 +700,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         );
 
         // ---------------------------------------------
-        // 13. پاسخ نهایی
+        // 13. RESPONSE
         // ---------------------------------------------
 
         return res.status(201).json({
@@ -723,7 +725,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
                 lastname: person.lastname,
                 group_uuid: person.group_uuid,
                 is_leader: person.is_leader,
-                 photo: person.photo
+                photo: person.photo
             })),
 
             persons_count: savedPersons.length,
@@ -738,10 +740,8 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         console.error('\n========== PERSON STORE ERROR ==========');
 
         console.error('FAILED OPERATION:', currentOperation);
-
         console.error('ERROR NAME:', error.name);
         console.error('ERROR MESSAGE:', error.message);
-
         console.error('ERROR FIELDS:', error.fields || null);
 
         console.error(
@@ -770,19 +770,13 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
             error.original?.errno || null
         );
 
-        console.error(
-            'MYSQL SQL STATE:',
-            error.original?.sqlState || null
-        );
-
         console.error('SQL:', error.sql || null);
-
         console.error('STACK:', error.stack);
 
         console.error('=========================================');
 
         // ---------------------------------------------
-        // Rollback
+        // ROLLBACK
         // ---------------------------------------------
 
         if (transaction && !transaction.finished) {
@@ -804,7 +798,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         }
 
         // ---------------------------------------------
-        // حذف فایل‌ها در صورت شکست
+        // DELETE UPLOADED FILES IF NOT COMMITTED
         // ---------------------------------------------
 
         if (!committed) {
@@ -812,10 +806,10 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
         }
 
         // ---------------------------------------------
-        // پاسخ خطا
+        // ERROR RESPONSE
         // ---------------------------------------------
 
-        const statusCode = error.statusCode || 500;
+        const statusCode = getErrorStatus(error);
 
         return res.status(statusCode).json({
 
@@ -823,7 +817,9 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
 
             message: statusCode === 400
                 ? error.message
-                : 'ثبت اطلاعات گروه ناموفق بود.',
+                : statusCode === 409
+                    ? 'اطلاعات با یک رکورد موجود تداخل دارد.'
+                    : 'ثبت اطلاعات گروه ناموفق بود.',
 
             error: error.message,
 
@@ -857,7 +853,7 @@ console.log('UPLOADED FILES:', uploadedFiles.map(file => ({
 
 
 // =====================================================
-// ویرایش شخص
+// UPDATE PERSON
 // PUT /api/persons/:id
 // =====================================================
 
@@ -895,6 +891,7 @@ exports.update = async (req, res) => {
         const updates = {};
 
         for (const field of fields) {
+
             if (req.body[field] !== undefined) {
                 updates[field] = req.body[field];
             }
@@ -946,7 +943,9 @@ exports.update = async (req, res) => {
 
         console.error('PERSON UPDATE ERROR:', error);
 
-        return res.status(500).json({
+        return res.status(
+            getErrorStatus(error)
+        ).json({
             success: false,
             message: 'ویرایش اطلاعات شخص ناموفق بود.',
             error: error.message,
@@ -958,8 +957,11 @@ exports.update = async (req, res) => {
 
 
 // =====================================================
-// حذف شخص
+// DESTROY PERSON
 // DELETE /api/persons/:id
+//
+// Delete person and personal documents.
+// Keep group equipments.
 // =====================================================
 
 exports.destroy = async (req, res) => {
@@ -973,9 +975,7 @@ exports.destroy = async (req, res) => {
 
         const person = await Person.findByPk(
             req.params.id,
-            {
-                transaction
-            }
+            { transaction }
         );
 
         if (!person) {
@@ -989,6 +989,10 @@ exports.destroy = async (req, res) => {
             });
         }
 
+        // ---------------------------------------------
+        // GET DOCUMENTS
+        // ---------------------------------------------
+
         const documents = await getPersonDocuments(
             person.id,
             transaction
@@ -998,6 +1002,10 @@ exports.destroy = async (req, res) => {
             .map(document => document.file_path)
             .filter(Boolean);
 
+        // ---------------------------------------------
+        // DELETE DOCUMENT RECORDS
+        // ---------------------------------------------
+
         await Document.destroy({
             where: {
                 person_id: person.id
@@ -1005,15 +1013,24 @@ exports.destroy = async (req, res) => {
             transaction
         });
 
+        // ---------------------------------------------
+        // DELETE PERSON
+        // ---------------------------------------------
+
         await person.destroy({
             transaction
         });
+
+        // ---------------------------------------------
+        // COMMIT
+        // ---------------------------------------------
 
         await transaction.commit();
         transaction = null;
 
         // ---------------------------------------------
-        // حذف فیزیکی فایل‌ها
+        // DELETE PHYSICAL FILES
+        // Only files inside uploads/personnel
         // ---------------------------------------------
 
         const uploadRoot = path.resolve(
@@ -1029,12 +1046,18 @@ exports.destroy = async (req, res) => {
                 storedPath
             );
 
-            if (
-                absolutePath === uploadRoot ||
-                !absolutePath.startsWith(
-                    uploadRoot + path.sep
-                )
-            ) {
+            const relativePath = path.relative(
+                uploadRoot,
+                absolutePath
+            );
+
+            const isInsideUploadDirectory =
+                relativePath !== '' &&
+                relativePath !== '..' &&
+                !relativePath.startsWith('..' + path.sep) &&
+                !path.isAbsolute(relativePath);
+
+            if (!isInsideUploadDirectory) {
 
                 console.error(
                     'INVALID FILE PATH:',
@@ -1051,6 +1074,7 @@ exports.destroy = async (req, res) => {
             } catch (fileError) {
 
                 if (fileError.code !== 'ENOENT') {
+
                     console.error(
                         'FILE DELETE ERROR:',
                         absolutePath,
@@ -1065,7 +1089,7 @@ exports.destroy = async (req, res) => {
             success: true,
 
             message:
-                'شخص و مدارک اختصاصی او حذف شدند. خودروها و تجهیزات گروه حفظ شدند.'
+                'شخص و مدارک اختصاصی او حذف شدند. تجهیزات گروه حفظ شدند.'
         });
 
     } catch (error) {
@@ -1074,17 +1098,23 @@ exports.destroy = async (req, res) => {
 
             try {
                 await transaction.rollback();
+
             } catch (rollbackError) {
+
                 console.error(
                     'ROLLBACK ERROR:',
                     rollbackError.message
                 );
             }
+
+            transaction = null;
         }
 
         console.error('PERSON DELETE ERROR:', error);
 
-        return res.status(500).json({
+        return res.status(
+            getErrorStatus(error)
+        ).json({
             success: false,
             message: 'حذف شخص ناموفق بود.',
             error: error.message

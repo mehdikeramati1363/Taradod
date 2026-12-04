@@ -82,8 +82,7 @@ export default function Sidebar({
 
                     <div>
                         <h1 className="font-black text-lg">
-                            مدیریت تردد
-                        </h1>
+سامانه ثبت و مدیریت تردد                        </h1>
 
                         <p className="text-xs text-blue-200 mt-1">
                             فرودگاه بین‌المللی کیش
@@ -273,7 +272,7 @@ export default function Sidebar({
 
                         <div>
                             <p className="text-sm font-bold">
-                                پنل اپراتوری
+                                پنل عمومی
                             </p>
                             <p className="text-[10px] text-blue-300">
                                 نسخه ۱.۰ سامانه

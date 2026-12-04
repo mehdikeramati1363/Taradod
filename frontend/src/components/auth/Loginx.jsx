@@ -162,12 +162,15 @@ export default function Enrollment() {
 
         try {
 
-            const res = await axios.post(
-                "http://localhost:3000/api/auth/login",
-                {
-                    username: form.username.trim(),
-                    password: form.password
-                }
+           const res = await axios.post(
+        "http://localhost:3000/api/auth/login",
+        {
+            username: form.username.trim(),
+            password: form.password
+        },
+        {
+            timeout: 10000
+        }
             );
 
             if (res.data.success) {

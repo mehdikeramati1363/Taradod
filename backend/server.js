@@ -214,7 +214,8 @@ app.use(
 | هر بخش سامانه Route مستقل دارد.
 |
 */
-
+app.use("/api/work-locations", require("./routes/workLocationRoutes"));
+app.use("/api/related-departments", require("./routes/relatedDepartmentRoutes"));
 
 // --------------------------------------
 // 7-1. GROUP ROUTES

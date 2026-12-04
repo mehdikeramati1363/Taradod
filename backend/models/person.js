@@ -22,7 +22,23 @@ module.exports = (sequelize, DataTypes) => {
 });
 
 // =====================================
-// ارتباط با خودروهای اختصاص‌یافته به شخص
+// =====================================
+// ارتباط با محل کار
+// =====================================
+
+Person.belongsTo(models.WorkLocation, {
+    foreignKey: 'work_location_id',
+    as: 'workLocation'
+});
+
+// =====================================
+// ارتباط با اداره مرتبط
+// =====================================
+
+Person.belongsTo(models.RelatedDepartment, {
+    foreignKey: 'related_department_id',
+    as: 'relatedDepartment'
+});
 // =====================================
 /* 
 Person.hasMany(models.Vehicle, {
@@ -31,8 +47,10 @@ Person.hasMany(models.Vehicle, {
     constraints: false
 }); */
             // =====================================
-            // ارتباط با اعضای گروه
-            // ارتباط از طریق group_uuid
+          
+
+
+            
             // =====================================
 
             Person.belongsTo(models.Person, {
@@ -98,6 +116,29 @@ Person.hasMany(models.Vehicle, {
             allowNull: false
         },
 
+
+
+
+        /***فیلد های اداره و محل کار */
+work_location_id: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: {
+        model: 'work_locations',
+        key: 'id'
+    }
+},
+
+related_department_id: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: {
+        model: 'related_departments',
+        key: 'id'
+    }
+},
+
+        /** انتهای فیلد های اداره و محل کار*/
         lastname: {
             type: DataTypes.STRING,
             allowNull: false
