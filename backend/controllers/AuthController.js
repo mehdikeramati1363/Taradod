@@ -1,44 +1,160 @@
 
-const { Permission } = require("../models");
+"use strict";
 
-exports.login = async (req, res) => {
-    const start = Date.now();
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const { User } = require("../models");
 
+// ==================================================
+// JWT TOKEN
+// ==================================================
+
+function generateToken(user) {
+    if (!process.env.JWT_SECRET) {
+        throw new Error("JWT_SECRET is not configured.");
+    }
+
+    return jwt.sign(
+        {
+            id: user.id,
+            username: user.username,
+            role: user.role
+        },
+        process.env.JWT_SECRET,
+        {
+            expiresIn: process.env.JWT_EXPIRES_IN || "1d"
+        }
+    );
+}
+
+// ==================================================
+// REGISTER
+// ==================================================
+
+exports.register = async (req, res) => {
     try {
-        console.log("LOGIN START");
+        const {
+            firstname,
+            lastname,
+            username,
+            password,
+            confirm_password
+        } = req.body;
 
-        const { username, password } = req.body;
-
-        // اعتبارسنجی ورودی
+        // Validate required fields
         if (
-            typeof username !== "string" ||
-            typeof password !== "string" ||
-            !username.trim() ||
-            !password
+            !firstname?.trim() ||
+            !lastname?.trim() ||
+            !username?.trim() ||
+            !password ||
+            !confirm_password
         ) {
             return res.status(400).json({
                 success: false,
-                message: "نام کاربری و رمز عبور الزامی است."
+                message: "تمام فیلدهای ضروری را وارد کنید."
             });
         }
 
-        // اجرای Query با مدیریت خودکار Pool
-        const queryStart = Date.now();
+        // Password validation
+        if (password.length < 8) {
+            return res.status(400).json({
+                success: false,
+                message: "رمز عبور باید حداقل ۸ کاراکتر باشد."
+            });
+        }
 
-        const user = await Permission.findOne({
+        if (password !== confirm_password) {
+            return res.status(400).json({
+                success: false,
+                message: "رمز عبور و تکرار آن یکسان نیستند."
+            });
+        }
+
+        const cleanUsername = username.trim();
+
+        // Check duplicate username
+        const existingUser = await User.findOne({
             where: {
-                username: username.trim(),
-                password: password,
-                is_active: true
-            },
-            attributes: ["id", "username", "role"]
+                username: cleanUsername
+            }
         });
 
-        console.log(
-            "DATABASE QUERY TIME:",
-            Date.now() - queryStart,
-            "ms"
-        );
+        if (existingUser) {
+            return res.status(409).json({
+                success: false,
+                message: "این نام کاربری قبلاً ثبت شده است."
+            });
+        }
+
+        // Hash password using bcrypt
+        const hashedPassword = await bcrypt.hash(password, 12);
+
+        // Create user in Users table
+        const user = await User.create({
+            fullname: `${firstname.trim()} ${lastname.trim()}`,
+            username: cleanUsername,
+            password: hashedPassword,
+            role: "user",
+            status: true
+        });
+
+        // Generate JWT
+        const token = generateToken(user);
+
+        return res.status(201).json({
+            success: true,
+            message: "ثبت‌نام با موفقیت انجام شد.",
+            token,
+            user: {
+                id: user.id,
+                fullname: user.fullname,
+                username: user.username,
+                role: user.role
+            }
+        });
+
+    } catch (error) {
+        console.error("REGISTER ERROR:", error);
+
+        // Handle duplicate username at database level
+        if (error.name === "SequelizeUniqueConstraintError") {
+            return res.status(409).json({
+                success: false,
+                message: "این نام کاربری قبلاً ثبت شده است."
+            });
+        }
+
+        return res.status(500).json({
+            success: false,
+            message: "خطا در ثبت‌نام کاربر."
+        });
+    }
+};
+
+// ==================================================
+// LOGIN
+// ==================================================
+
+exports.login = async (req, res) => {
+    try {
+        const {
+            username,
+            password
+        } = req.body;
+
+        if (!username?.trim() || !password) {
+            return res.status(400).json({
+                success: false,
+                message: "نام کاربری و رمز عبور را وارد کنید."
+            });
+        }
+
+        // Find user in Users table
+        const user = await User.findOne({
+            where: {
+                username: username.trim()
+            }
+        });
 
         if (!user) {
             return res.status(401).json({
@@ -47,12 +163,42 @@ exports.login = async (req, res) => {
             });
         }
 
+        // Check account status
+        if (!user.status) {
+            return res.status(403).json({
+                success: false,
+                message: "حساب کاربری غیرفعال است."
+            });
+        }
+
+        // Compare password with bcrypt hash
+        const passwordValid = await bcrypt.compare(
+            password,
+            user.password || ""
+        );
+
+        if (!passwordValid) {
+            return res.status(401).json({
+                success: false,
+                message: "نام کاربری یا رمز عبور اشتباه است."
+            });
+        }
+
+        // Update last login
+        await user.update({
+            last_login: new Date()
+        });
+
+        // Generate JWT
+        const token = generateToken(user);
+
         return res.status(200).json({
             success: true,
-            message: "ورود موفقیت آمیز",
-            token: "123456789",
+            message: "ورود موفقیت‌آمیز بود.",
+            token,
             user: {
                 id: user.id,
+                fullname: user.fullname,
                 username: user.username,
                 role: user.role
             }
@@ -63,14 +209,7 @@ exports.login = async (req, res) => {
 
         return res.status(500).json({
             success: false,
-            message: "خطا در ورود"
+            message: "خطا در ورود به سامانه."
         });
-
-    } finally {
-        console.log(
-            "TOTAL LOGIN TIME:",
-            Date.now() - start,
-            "ms"
-        );
     }
 };

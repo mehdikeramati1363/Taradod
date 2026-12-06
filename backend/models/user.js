@@ -1,31 +1,68 @@
+
 'use strict';
-const {
-  Model
-} = require('sequelize');
+
 module.exports = (sequelize, DataTypes) => {
-  class User extends Model {
-    /**
-     * Helper method for defining associations.
-     * This method is not a part of Sequelize lifecycle.
-     * The `models/index` file will call this method automatically.
-     */
-    static associate(models) {
-      // define association here
-    }
-  }
-  User.init({
-    fullname: DataTypes.STRING,
-    username: DataTypes.STRING,
-    email: DataTypes.STRING,
-    mobile: DataTypes.STRING,
-    password: DataTypes.STRING,
-    role: DataTypes.STRING,
-    status: DataTypes.BOOLEAN,
-    last_login: DataTypes.DATE,
-    remember_token: DataTypes.STRING
-  }, {
-    sequelize,
-    modelName: 'User',
-  });
-  return User;
+    const User = sequelize.define(
+        "User",
+        {
+            id: {
+                type: DataTypes.INTEGER,
+                primaryKey: true,
+                autoIncrement: true,
+            },
+            fullname: {
+                type: DataTypes.STRING,
+                allowNull: false,
+            },
+            username: {
+                type: DataTypes.STRING,
+                allowNull: false,
+                unique: true,
+            },
+            email: {
+                type: DataTypes.STRING,
+                allowNull: true,
+            },
+            mobile: {
+                type: DataTypes.STRING,
+                allowNull: true,
+            },
+            password: {
+                type: DataTypes.STRING,
+                allowNull: false,
+            },
+            role: {
+                type: DataTypes.STRING,
+                defaultValue: "user",
+            },
+            status: {
+                type: DataTypes.BOOLEAN,
+                defaultValue: true,
+            },
+            last_login: {
+                type: DataTypes.DATE,
+                allowNull: true,
+            },
+            remember_token: {
+                type: DataTypes.STRING,
+                allowNull: true,
+            },
+        },
+        {
+            tableName: "Users",
+            timestamps: true,
+        }
+    );
+
+    // ارتباط یک کاربر با چند شخص
+    User.associate = (models) => {
+        User.hasMany(models.Person, {
+            foreignKey: 'user_id',
+            as: 'persons',
+            onUpdate: 'CASCADE',
+            onDelete: 'RESTRICT'
+        });
+    };
+
+    return User;
 };

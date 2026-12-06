@@ -10,7 +10,10 @@ module.exports = (sequelize, DataTypes) => {
         static associate(models) {
 
             // =====================================
-            // ارتباط با درخواست
+         Person.belongsTo(models.User, {
+    foreignKey: 'user_id',
+    as: 'user'
+});
             // =====================================
 
          Person.belongsTo(models.Request, {
@@ -32,7 +35,10 @@ Person.belongsTo(models.WorkLocation, {
 });
 
 // =====================================
-// ارتباط با اداره مرتبط
+
+
+
+
 // =====================================
 
 Person.belongsTo(models.RelatedDepartment, {
@@ -117,7 +123,14 @@ Person.hasMany(models.Vehicle, {
         },
 
 
-
+user_id: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+        model: 'Users',
+        key: 'id'
+    }
+},
 
         /***فیلد های اداره و محل کار */
 work_location_id: {
@@ -129,6 +142,23 @@ work_location_id: {
     }
 },
 
+
+
+
+/** */
+
+
+user_id: {
+    type: DataTypes.INTEGER,
+    allowNull: false,
+    references: {
+        model: 'Users',
+        key: 'id'
+    },
+    onUpdate: 'CASCADE',
+    onDelete: 'RESTRICT'
+},
+/** */
 related_department_id: {
     type: DataTypes.INTEGER,
     allowNull: true,

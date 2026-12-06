@@ -47,9 +47,7 @@ const appendUnique = (previous, incoming) => {
     [...previous, ...incoming].forEach((item, index) => {
         if (!item || typeof item !== "object") return;
 
-        const key = item.id != null
-            ? String(item.id)
-            : `new-${index}`;
+        const key = item.id != null ? String(item.id) : `new-${index}`;
 
         map.set(key, {
             ...(map.get(key) || {}),
@@ -70,6 +68,25 @@ const formatDate = (date) => {
     return value.toLocaleString("fa-IR");
 };
 
+const normalizeDigits = (value) =>
+    String(value ?? "")
+        .replace(/[۰-۹]/g, digit => "۰۱۲۳۴۵۶۷۸۹".indexOf(digit))
+        .replace(/[٠-٩]/g, digit => "٠١٢٣٤٥٦٧٨٩".indexOf(digit));
+
+const getErrorMessage = (err, fallback = "خطای نامشخص") => {
+    if (err?.response) {
+        return err.response.data?.message ||
+            err.response.data?.error ||
+            `خطای سرور: ${err.response.status}`;
+    }
+
+    if (err?.code === "ERR_NETWORK" || err?.message === "Network Error") {
+        return "ارتباط با سرور برقرار نشد. آدرس API، روشن بودن بک‌اند و تنظیمات CORS را بررسی کنید.";
+    }
+
+    return err?.message || fallback;
+};
+
 // =====================================================
 // HOME
 // =====================================================
@@ -88,7 +105,6 @@ export default function Home() {
     const [relatedDepartments, setRelatedDepartments] = useState([]);
 
     const [activeSection, setActiveSection] = useState("dashboard");
-
     const [modal, setModal] = useState(null);
 
     const [selectedPerson, setSelectedPerson] = useState(null);
@@ -98,8 +114,28 @@ export default function Home() {
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
-
     const [lastUpdate, setLastUpdate] = useState(null);
+
+    // -------------------------------------------------
+    // SIDEBAR PERSON SEARCH
+    // -------------------------------------------------
+
+    const [personSearchType, setPersonSearchType] = useState("national_code");
+    const [personSearchValue, setPersonSearchValue] = useState("");
+
+    const [personSearchLoading, setPersonSearchLoading] = useState(false);
+    const [personSearchError, setPersonSearchError] = useState("");
+    const [personSearchResults, setPersonSearchResults] = useState([]);
+
+    // -------------------------------------------------
+    // DOCUMENT SEARCH
+    // -------------------------------------------------
+
+    const [documentSearch, setDocumentSearch] = useState("");
+    const [documentLoading, setDocumentLoading] = useState(false);
+    const [documentError, setDocumentError] = useState("");
+    const [documentResults, setDocumentResults] = useState([]);
+    const [selectedDocumentPerson, setSelectedDocumentPerson] = useState(null);
 
     // -------------------------------------------------
     // LOAD PERSON OPTIONS
@@ -129,90 +165,90 @@ export default function Home() {
     }, []);
 
     // -------------------------------------------------
-    // LOAD ALL DATA FROM DATABASE
+    // LOAD ALL DATA
     // -------------------------------------------------
 
-   const loadAllData = useCallback(async () => {
-    setLoading(true);
-    setError("");
+    const loadAllData = useCallback(async () => {
+        setLoading(true);
+        setError("");
 
-    const requests = [
-        {
-            name: "پرسنل",
-            url: "/persons",
-            key: "persons",
-            setter: setPersons
-        },
-        {
-            name: "خودروها",
-            url: "/vehicles",
-            key: "vehicles",
-            setter: setVehicles
-        },
-        {
-            name: "تجهیزات",
-            url: "/equipments",
-            key: "equipments",
-            setter: setEquipments
-        }
-    ];
-
-    try {
-        const results = await Promise.allSettled(
-            requests.map(item => api.get(item.url))
-        );
-
-        const errors = [];
-
-        results.forEach((result, index) => {
-            const request = requests[index];
-
-            if (result.status === "fulfilled") {
-                const response = result.value;
-
-                if (response.data?.success === false) {
-                    errors.push(
-                        `${request.name}: ${response.data.message}`
-                    );
-                    return;
-                }
-
-                request.setter(
-                    extractRecords(response, request.key)
-                );
-
-            } else {
-                const err = result.reason;
-
-                console.error(
-                    `${request.name} ERROR:`,
-                    err.response?.data || err
-                );
-
-                errors.push(
-                    `${request.name}: ${
-                        err.response?.data?.message ||
-                        err.message ||
-                        "خطای دریافت اطلاعات"
-                    }`
-                );
+        const requests = [
+            {
+                name: "پرسنل",
+                url: "/persons",
+                key: "persons",
+                setter: setPersons
             }
-        });
 
-        if (errors.length > 0) {
-            setError(errors.join(" | "));
+            // در صورت فعال بودن API خودروها:
+            // {
+            //     name: "خودروها",
+            //     url: "/vehicles",
+            //     key: "vehicles",
+            //     setter: setVehicles
+            // },
+
+            // در صورت فعال بودن API تجهیزات:
+            // {
+            //     name: "تجهیزات",
+            //     url: "/equipments",
+            //     key: "equipments",
+            //     setter: setEquipments
+            // }
+        ];
+
+        try {
+            const results = await Promise.allSettled(
+                requests.map(item => api.get(item.url))
+            );
+
+            const errors = [];
+
+            results.forEach((result, index) => {
+                const request = requests[index];
+
+                if (result.status === "fulfilled") {
+                    const response = result.value;
+
+                    if (response.data?.success === false) {
+                        errors.push(
+                            `${request.name}: ${response.data.message || "خطا در دریافت اطلاعات"}`
+                        );
+                        return;
+                    }
+
+                    request.setter(
+                        extractRecords(response, request.key)
+                    );
+
+                } else {
+                    const err = result.reason;
+
+                    console.error(
+                        `${request.name} ERROR:`,
+                        err.response?.data || err
+                    );
+
+                    errors.push(
+                        `${request.name}: ${getErrorMessage(err, "خطای دریافت اطلاعات")}`
+                    );
+                }
+            });
+
+            if (errors.length > 0) {
+                setError(errors.join(" | "));
+            }
+
+            setLastUpdate(new Date());
+
+        } catch (err) {
+            console.error("LOAD ALL DATA ERROR:", err);
+            setError(getErrorMessage(err, "خطا در دریافت اطلاعات از سرور"));
+
+        } finally {
+            setLoading(false);
         }
-
-        setLastUpdate(new Date());
-
-    } catch (err) {
-        console.error("LOAD ALL DATA ERROR:", err);
-        setError("خطا در دریافت اطلاعات از سرور");
-
-    } finally {
-        setLoading(false);
-    }
-}, []);
+    }, []);
 
     // -------------------------------------------------
     // INITIAL LOAD
@@ -228,7 +264,7 @@ export default function Home() {
     // -------------------------------------------------
 
     const handleSearchGroup = async (query) => {
-        const searchValue = String(query || "").trim();
+        const searchValue = normalizeDigits(query).trim();
 
         if (!searchValue) {
             throw new Error("شناسه گروه را وارد کنید.");
@@ -247,12 +283,14 @@ export default function Home() {
                 );
             }
 
-            const groups = Array.isArray(payload?.data)
-                ? payload.data
-                : Array.isArray(payload)
-                    ? payload
-                    : payload?.group_uuid
-                        ? [payload]
+            const data = payload?.data ?? payload;
+
+            const groups = Array.isArray(data)
+                ? data
+                : Array.isArray(data?.groups)
+                    ? data.groups
+                    : data?.group_uuid
+                        ? [data]
                         : [];
 
             if (groups.length === 0) {
@@ -289,10 +327,201 @@ export default function Home() {
             );
 
             throw new Error(
-                err.response?.data?.message ||
-                err.message ||
-                "خطا در جست‌وجوی گروه"
+                getErrorMessage(err, "خطا در جست‌وجوی گروه")
             );
+        }
+    };
+
+    // -------------------------------------------------
+    // SEARCH PERSON FROM SIDEBAR
+    // -------------------------------------------------
+
+    const handlePersonSearch = async (event) => {
+        event?.preventDefault();
+
+        const normalizedValue = normalizeDigits(personSearchValue).trim();
+
+        setPersonSearchError("");
+        setPersonSearchResults([]);
+
+        if (!normalizedValue) {
+            setPersonSearchError("لطفاً مقدار جست‌وجو را وارد کنید.");
+            return;
+        }
+
+        if (personSearchType === "national_code") {
+            if (!/^\d{10}$/.test(normalizedValue)) {
+                setPersonSearchError("کد ملی باید دقیقاً ۱۰ رقم باشد.");
+                return;
+            }
+        }
+
+        if (personSearchType === "group_uuid") {
+            const uuidRegex =
+                /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+            if (!uuidRegex.test(normalizedValue)) {
+                setPersonSearchError("شناسه گروه معتبر نیست.");
+                return;
+            }
+        }
+
+        try {
+            setPersonSearchLoading(true);
+
+            console.log("PERSON SEARCH REQUEST:", {
+                type: personSearchType,
+                value: normalizedValue
+            });
+
+            const response = await api.get("/persons/search", {
+                params: {
+                    type: personSearchType,
+                    value: normalizedValue
+                }
+            });
+
+            console.log("PERSON SEARCH RESPONSE:", response.data);
+
+            const payload = response.data;
+
+            if (payload?.success === false) {
+                throw new Error(
+                    payload.message || "جست‌وجوی پرسنل ناموفق بود."
+                );
+            }
+
+            const data = payload?.data ?? payload;
+
+            let results = [];
+
+            if (Array.isArray(data)) {
+                results = data;
+            } else if (Array.isArray(data?.persons)) {
+                results = data.persons;
+            } else if (Array.isArray(data?.results)) {
+                results = data.results;
+            } else if (data && typeof data === "object" && data.id != null) {
+                results = [data];
+            }
+
+            const uniqueResults = Array.from(
+                new Map(
+                    results
+                        .filter(person => person && person.id != null)
+                        .map(person => [String(person.id), person])
+                ).values()
+            );
+
+            setPersonSearchResults(uniqueResults);
+
+            if (uniqueResults.length === 0) {
+                setPersonSearchError(
+                    "شخصی با این مشخصات در محدوده دسترسی شما پیدا نشد."
+                );
+            }
+
+        } catch (err) {
+            console.error("PERSON SEARCH ERROR:", {
+                message: err.message,
+                code: err.code,
+                status: err.response?.status,
+                response: err.response?.data
+            });
+
+            setPersonSearchError(
+                getErrorMessage(err, "خطا در جست‌وجوی پرسنل")
+            );
+
+            setPersonSearchResults([]);
+
+        } finally {
+            setPersonSearchLoading(false);
+        }
+    };
+
+    // -------------------------------------------------
+    // OPEN SEARCH RESULT
+    // -------------------------------------------------
+
+    const openSearchPerson = (person) => {
+        if (!person?.id) {
+            setPersonSearchError("شناسه شخص معتبر نیست.");
+            return;
+        }
+
+        setActiveSection("persons");
+        setSelectedPerson(person);
+
+        setSearchText(
+            person.national_code ||
+            person.group_uuid ||
+            person.firstname ||
+            person.first_name ||
+            ""
+        );
+
+        setPersonSearchError("");
+    };
+
+    // -------------------------------------------------
+    // CLEAR SIDEBAR SEARCH
+    // -------------------------------------------------
+
+    const clearPersonSearch = () => {
+        setPersonSearchValue("");
+        setPersonSearchResults([]);
+        setPersonSearchError("");
+        setPersonSearchLoading(false);
+    };
+
+    // -------------------------------------------------
+    // SEARCH DOCUMENTS
+    // -------------------------------------------------
+
+    const searchPersonDocuments = async () => {
+        const query = normalizeDigits(documentSearch).trim();
+
+        if (!query) {
+            setDocumentError(
+                "کد ملی، کد پیگیری یا شناسه گروه را وارد کنید."
+            );
+            return;
+        }
+
+        try {
+            setDocumentLoading(true);
+            setDocumentError("");
+            setDocumentResults([]);
+            setSelectedDocumentPerson(null);
+
+            const response = await api.get("/documents/search", {
+                params: { q: query }
+            });
+
+            if (response.data?.success === false) {
+                throw new Error(
+                    response.data.message || "جست‌وجوی مدارک ناموفق بود."
+                );
+            }
+
+            const results = response.data?.data ?? [];
+
+            setDocumentResults(
+                Array.isArray(results) ? results : []
+            );
+
+            if (!Array.isArray(results) || results.length === 0) {
+                setDocumentError("هیچ شخص یا مدرکی پیدا نشد.");
+            }
+
+        } catch (err) {
+            setDocumentError(
+                getErrorMessage(err, "خطا در جست‌وجوی مدارک")
+            );
+
+        } finally {
+            setDocumentLoading(false);
         }
     };
 
@@ -327,7 +556,11 @@ export default function Home() {
 
         } catch (err) {
             console.error("FINISH PERSON ERROR:", err);
-            alert(err.message || "خطا در نمایش اشخاص ثبت‌شده");
+
+            alert(
+                err.message || "خطا در نمایش اشخاص ثبت‌شده"
+            );
+
             throw err;
         }
     };
@@ -368,7 +601,11 @@ export default function Home() {
 
         } catch (err) {
             console.error("UPDATE PERSON ERROR:", err);
-            alert(err.message || "خطا در ویرایش شخص");
+
+            alert(
+                err.message || "خطا در ویرایش شخص"
+            );
+
             throw err;
         }
     };
@@ -384,8 +621,8 @@ export default function Home() {
         }
 
         const fullName = [
-            person.first_name,
-            person.last_name
+            person.firstname || person.first_name,
+            person.lastname || person.last_name
         ].filter(Boolean).join(" ");
 
         if (!window.confirm(
@@ -411,6 +648,12 @@ export default function Home() {
                 )
             );
 
+            setPersonSearchResults(previous =>
+                previous.filter(
+                    item => String(item.id) !== String(person.id)
+                )
+            );
+
             if (
                 String(selectedPerson?.id) === String(person.id)
             ) {
@@ -426,9 +669,7 @@ export default function Home() {
             console.error("DELETE PERSON ERROR:", err);
 
             alert(
-                err.response?.data?.message ||
-                err.message ||
-                "خطا در حذف شخص"
+                getErrorMessage(err, "خطا در حذف شخص")
             );
         }
     };
@@ -442,19 +683,26 @@ export default function Home() {
             const group = groupFromForm || selectedGroup;
 
             if (!group?.group_uuid) {
-                throw new Error("گروه پرسنلی انتخاب نشده است.");
+                throw new Error(
+                    "گروه پرسنلی انتخاب نشده است."
+                );
             }
 
             if (
                 !Array.isArray(vehiclesData) ||
                 vehiclesData.length === 0
             ) {
-                throw new Error("اطلاعات خودرو ارسال نشده است.");
+                throw new Error(
+                    "اطلاعات خودرو ارسال نشده است."
+                );
             }
 
             const formData = new FormData();
 
-            formData.append("group_uuid", group.group_uuid);
+            formData.append(
+                "group_uuid",
+                group.group_uuid
+            );
 
             const vehiclePayload = vehiclesData.map(
                 (vehicle, index) => {
@@ -555,9 +803,7 @@ export default function Home() {
             );
 
             alert(
-                err.response?.data?.message ||
-                err.message ||
-                "خطا در ثبت خودرو"
+                getErrorMessage(err, "خطا در ثبت خودرو")
             );
 
             throw err;
@@ -573,11 +819,15 @@ export default function Home() {
             const selected = group || selectedGroup;
 
             if (!selected?.group_uuid) {
-                throw new Error("گروه پرسنلی انتخاب نشده است.");
+                throw new Error(
+                    "گروه پرسنلی انتخاب نشده است."
+                );
             }
 
             if (!Array.isArray(data) || data.length === 0) {
-                throw new Error("حداقل یک تجهیز باید ثبت شود.");
+                throw new Error(
+                    "حداقل یک تجهیز باید ثبت شود."
+                );
             }
 
             const formData = new FormData();
@@ -674,9 +924,7 @@ export default function Home() {
             );
 
             alert(
-                err.response?.data?.message ||
-                err.message ||
-                "خطا در ثبت تجهیزات"
+                getErrorMessage(err, "خطا در ثبت تجهیزات")
             );
 
             throw err;
@@ -709,17 +957,19 @@ export default function Home() {
     // FILTER DATA
     // -------------------------------------------------
 
-    const search = searchText.trim().toLowerCase();
+    const search = normalizeDigits(searchText).trim().toLowerCase();
 
     const filteredPersons = persons.filter(person =>
         [
+            person.firstname,
+            person.lastname,
             person.first_name,
             person.last_name,
             person.national_code,
             person.mobile,
             person.group_uuid
         ].some(value =>
-            String(value || "").toLowerCase().includes(search)
+            normalizeDigits(value).toLowerCase().includes(search)
         )
     );
 
@@ -732,7 +982,7 @@ export default function Home() {
             vehicle.color,
             vehicle.group_uuid
         ].some(value =>
-            String(value || "").toLowerCase().includes(search)
+            normalizeDigits(value).toLowerCase().includes(search)
         )
     );
 
@@ -743,7 +993,7 @@ export default function Home() {
             item.description,
             item.group_uuid
         ].some(value =>
-            String(value || "").toLowerCase().includes(search)
+            normalizeDigits(value).toLowerCase().includes(search)
         )
     );
 
@@ -789,7 +1039,9 @@ export default function Home() {
         ).map(document => ({
             ...document,
             personName:
-                `${person.first_name || ""} ${person.last_name || ""}`.trim()
+                `${person.firstname || person.first_name || ""} ${
+                    person.lastname || person.last_name || ""
+                }`.trim()
         }))
     );
 
@@ -800,7 +1052,7 @@ export default function Home() {
             document.file_type,
             document.file_path
         ].some(value =>
-            String(value || "").toLowerCase().includes(search)
+            normalizeDigits(value).toLowerCase().includes(search)
         )
     );
 
@@ -828,6 +1080,17 @@ export default function Home() {
                         window.location.href = "/login";
                     }
                 }}
+
+                personSearchType={personSearchType}
+                setPersonSearchType={setPersonSearchType}
+                personSearchValue={personSearchValue}
+                setPersonSearchValue={setPersonSearchValue}
+                onPersonSearch={handlePersonSearch}
+                personSearchLoading={personSearchLoading}
+                personSearchError={personSearchError}
+                personSearchResults={personSearchResults}
+                onOpenSearchPerson={openSearchPerson}
+                onClearPersonSearch={clearPersonSearch}
             />
 
             <main className="mr-72 min-h-screen p-6 lg:p-8">
@@ -1066,6 +1329,7 @@ export default function Home() {
                                 <h2 className="font-black text-slate-800">
                                     فهرست تمام پرسنل
                                 </h2>
+
                                 <p className="text-xs text-slate-500 mt-1">
                                     اطلاعات دریافت‌شده از پایگاه داده
                                 </p>
@@ -1122,6 +1386,7 @@ export default function Home() {
                                 <h2 className="font-black text-slate-800">
                                     فهرست تمام خودروها
                                 </h2>
+
                                 <p className="text-xs text-slate-500 mt-1">
                                     خودروهای ثبت‌شده در پایگاه داده
                                 </p>
@@ -1170,8 +1435,12 @@ export default function Home() {
                                             <td className="p-4 font-bold text-blue-900">
                                                 {vehicle.plate || "-"}
                                             </td>
-                                            <td className="p-4">{vehicle.model || "-"}</td>
-                                            <td className="p-4">{vehicle.color || "-"}</td>
+                                            <td className="p-4">
+                                                {vehicle.model || "-"}
+                                            </td>
+                                            <td className="p-4">
+                                                {vehicle.color || "-"}
+                                            </td>
                                             <td className="p-4 text-xs">
                                                 {vehicle.group_uuid || "-"}
                                             </td>
@@ -1205,6 +1474,7 @@ export default function Home() {
                                 <h2 className="font-black text-slate-800">
                                     فهرست تمام تجهیزات
                                 </h2>
+
                                 <p className="text-xs text-slate-500 mt-1">
                                     تجهیزات ثبت‌شده در پایگاه داده
                                 </p>
@@ -1249,7 +1519,9 @@ export default function Home() {
                                             <td className="p-4 font-bold">
                                                 {item.title || item.name || "-"}
                                             </td>
-                                            <td className="p-4">{item.quantity ?? "-"}</td>
+                                            <td className="p-4">
+                                                {item.quantity ?? "-"}
+                                            </td>
                                             <td className="p-4">
                                                 {item.description || "-"}
                                             </td>
@@ -1282,6 +1554,7 @@ export default function Home() {
                             <h2 className="font-black text-slate-800">
                                 فهرست مدارک پرسنل
                             </h2>
+
                             <p className="text-xs text-slate-500 mt-1">
                                 مدارکی که همراه اطلاعات پرسنل دریافت شده‌اند
                             </p>
@@ -1289,6 +1562,7 @@ export default function Home() {
 
                         <div className="overflow-x-auto">
                             <table className="w-full text-sm text-right">
+
                                 <thead className="bg-slate-50 text-slate-600">
                                     <tr>
                                         <th className="p-4">ردیف</th>
@@ -1321,6 +1595,7 @@ export default function Home() {
                                         </tr>
                                     ))}
                                 </tbody>
+
                             </table>
 
                             {filteredDocuments.length === 0 && (
@@ -1430,6 +1705,7 @@ function StatCard({ title, value, icon, color }) {
         ">
             <div>
                 <p className="text-sm text-slate-500">{title}</p>
+
                 <p className="text-3xl font-black text-slate-800 mt-2">
                     {value}
                 </p>
@@ -1467,8 +1743,14 @@ function ActionCard({ title, description, icon, color, onClick }) {
             `}
         >
             {icon}
-            <span className="text-xl font-black">{title}</span>
-            <span className="text-xs text-white/80">{description}</span>
+
+            <span className="text-xl font-black">
+                {title}
+            </span>
+
+            <span className="text-xs text-white/80">
+                {description}
+            </span>
         </button>
     );
 }
@@ -1484,8 +1766,13 @@ function EmptyState({ icon, title, description }) {
                 {icon}
             </div>
 
-            <p className="font-bold text-slate-700">{title}</p>
-            <p className="text-sm mt-2">{description}</p>
+            <p className="font-bold text-slate-700">
+                {title}
+            </p>
+
+            <p className="text-sm mt-2">
+                {description}
+            </p>
         </div>
     );
 }

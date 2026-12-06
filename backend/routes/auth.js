@@ -1,16 +1,15 @@
+
+"use strict";
+
 const express = require("express");
 const router = express.Router();
 
-const authController = require("../controllers/AuthController");
+const AuthController = require("../controllers/AuthController");
 
-console.log("✅ auth.js loaded");
+// Register
+router.post("/register", AuthController.register);
 
 // Login
-router.post("/login", authController.login);
+router.post("/login", AuthController.login);
 
 module.exports = router;
-
-
-
- 
-

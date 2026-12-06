@@ -6,44 +6,39 @@ import axios from "axios";
 import {
     User,
     Lock,
-    Phone,
-    CreditCard,
     UserPlus,
     LogIn,
-    LogOut,
-    Monitor,
     ShieldCheck,
     Plane,
-    BadgeCheck
+    CheckCircle2,
+    X,
 } from "lucide-react";
 
+const API_URL = "http://localhost:3000/api";
+
 export default function Enrollment() {
-
     const navigate = useNavigate();
-
     const submittingRef = useRef(false);
 
     const [mode, setMode] = useState("login");
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
+    const [showSuccessModal, setShowSuccessModal] = useState(false);
 
     const [form, setForm] = useState({
         firstname: "",
         lastname: "",
-        national_code: "",
-        mobile: "",
         username: "",
         password: "",
         confirm_password: "",
-        need_person_profile: false
     });
 
     const handleChange = (e) => {
         const { name, value } = e.target;
 
-        setForm(prev => ({
+        setForm((prev) => ({
             ...prev,
-            [name]: value
+            [name]: value,
         }));
 
         setError("");
@@ -56,23 +51,36 @@ export default function Enrollment() {
         setError("");
     };
 
-    // ثبت نام
-    const register = async (e) => {
+    const saveSession = (data) => {
+        localStorage.setItem("token", data.token);
+        localStorage.setItem("user", JSON.stringify(data.user));
+    };
 
+    // =========================
+    // ثبت نام
+    // =========================
+    const register = async (e) => {
         e.preventDefault();
 
         if (submittingRef.current) return;
 
+        const firstname = form.firstname.trim();
+        const lastname = form.lastname.trim();
+        const username = form.username.trim();
+
         if (
-            !form.firstname.trim() ||
-            !form.lastname.trim() ||
-            !form.national_code.trim() ||
-            !form.mobile.trim() ||
-            !form.username.trim() ||
+            !firstname ||
+            !lastname ||
+            !username ||
             !form.password ||
             !form.confirm_password
         ) {
             setError("لطفاً تمام فیلدها را تکمیل کنید.");
+            return;
+        }
+
+        if (username.length < 3) {
+            setError("نام کاربری باید حداقل ۳ کاراکتر باشد.");
             return;
         }
 
@@ -91,45 +99,47 @@ export default function Enrollment() {
         setError("");
 
         try {
-
             const res = await axios.post(
-                "http://localhost:3000/api/auth/register",
-                form
+                `${API_URL}/auth/register`,
+                {
+                    firstname,
+                    lastname,
+                    username,
+                    password: form.password,
+                    confirm_password: form.confirm_password,
+                },
+                { timeout: 15000 }
             );
 
-            if (res.data.success) {
-
-                if (form.need_person_profile) {
-
-                    localStorage.setItem(
-                        "personDraft",
-                        JSON.stringify({
-                            firstname: form.firstname,
-                            lastname: form.lastname,
-                            national_code: form.national_code,
-                            mobile: form.mobile
-                        })
-                    );
-
-                    navigate("/person-form");
-
-                } else {
-
-                    navigate("/home");
-
-                }
-
-            } else {
-
+            if (res.data?.success !== true) {
                 setError(
-                    res.data.message || "ثبت نام انجام نشد."
+                    res.data?.message || "ثبت نام انجام نشد."
                 );
-
+                return;
             }
 
-        } catch (err) {
+            // ثبت نام موفق
+            setForm((prev) => ({
+                ...prev,
+                firstname: "",
+                lastname: "",
+                username,
+                password: "",
+                confirm_password: "",
+            }));
 
-            console.error("REGISTER ERROR:", err);
+            // بازگشت به تب ورود
+            setMode("login");
+            setError("");
+
+            // نمایش مودال موفقیت
+            setShowSuccessModal(true);
+
+        } catch (err) {
+            console.error(
+                "REGISTER ERROR:",
+                err.response?.data || err
+            );
 
             setError(
                 err.response?.data?.message ||
@@ -137,21 +147,22 @@ export default function Enrollment() {
             );
 
         } finally {
-
             submittingRef.current = false;
             setLoading(false);
-
         }
     };
 
+    // =========================
     // ورود
+    // =========================
     const login = async (e) => {
-
         e.preventDefault();
 
         if (submittingRef.current) return;
 
-        if (!form.username.trim() || !form.password) {
+        const username = form.username.trim();
+
+        if (!username || !form.password) {
             setError("نام کاربری و رمز عبور را وارد کنید.");
             return;
         }
@@ -161,186 +172,115 @@ export default function Enrollment() {
         setError("");
 
         try {
-
-           const res = await axios.post(
-        "http://localhost:3000/api/auth/login",
-        {
-            username: form.username.trim(),
-            password: form.password
-        },
-        {
-            timeout: 10000
-        }
+            const res = await axios.post(
+                `${API_URL}/auth/login`,
+                {
+                    username,
+                    password: form.password,
+                },
+                { timeout: 15000 }
             );
 
-            if (res.data.success) {
-
-                if (!res.data.token) {
-                    setError("توکن ورود از سرور دریافت نشد.");
-                    return;
-                }
-
-                localStorage.setItem(
-                    "token",
-                    res.data.token
-                );
-
-                if (res.data.user) {
-                    localStorage.setItem(
-                        "user",
-                        JSON.stringify(res.data.user)
-                    );
-                }
-
-                navigate("/home", { replace: true });
-
-            } else {
-
+            if (res.data?.success !== true) {
                 setError(
-                    res.data.message ||
-                    "نام کاربری یا رمز عبور اشتباه است."
+                    res.data?.message || "ورود انجام نشد."
                 );
-
+                return;
             }
 
-        } catch (err) {
+            if (!res.data.token || !res.data.user) {
+                setError("توکن ورود از سرور دریافت نشد.");
+                return;
+            }
 
-            console.error("LOGIN ERROR:", err);
+            saveSession(res.data);
+
+            navigate("/home", { replace: true });
+
+        } catch (err) {
+            console.error(
+                "LOGIN ERROR:",
+                err.response?.data || err
+            );
 
             setError(
                 err.response?.data?.message ||
-                "خطا در ارتباط با سرور."
+                "خطا در ورود به سامانه."
             );
 
         } finally {
-
             submittingRef.current = false;
             setLoading(false);
-
         }
     };
 
-    return (
+    // =========================
+    // بستن مودال
+    // =========================
+    const closeSuccessModal = () => {
+        setShowSuccessModal(false);
+        setMode("login");
+        setError("");
+    };
 
+    return (
         <div
             dir="rtl"
             className="
-                min-h-screen
-                flex
-                items-center
-                justify-center
-                p-4
-                relative
-                overflow-hidden
-                bg-gradient-to-br
-                from-[#071326]
-                via-[#102744]
-                to-[#17395B]
+                min-h-screen flex items-center justify-center
+                p-4 relative overflow-hidden
+                bg-gradient-to-br from-[#071326]
+                via-[#102744] to-[#17395B]
             "
         >
-
-            {/* پس زمینه تزئینی */}
-
+            {/* پس زمینه */}
             <div className="
-                absolute
-                -top-32
-                -right-32
-                w-96
-                h-96
-                rounded-full
-                bg-orange-500/10
-                blur-3xl
-                pointer-events-none
+                absolute -top-32 -right-32
+                w-96 h-96 rounded-full
+                bg-orange-500/10 blur-3xl
             " />
 
             <div className="
-                absolute
-                -bottom-32
-                -left-32
-                w-96
-                h-96
-                rounded-full
-                bg-blue-400/10
-                blur-3xl
-                pointer-events-none
-            " />
-
-            <div className="
-                absolute
-                inset-0
-                bg-[radial-gradient(circle_at_top,rgba(249,115,22,.15),transparent_35%)]
-                pointer-events-none
+                absolute -bottom-32 -left-32
+                w-96 h-96 rounded-full
+                bg-blue-400/10 blur-3xl
             " />
 
             {/* کارت اصلی */}
-
             <div className="
-                relative
-                w-full
-                max-w-lg
-                bg-white
-                rounded-3xl
-                shadow-2xl
-                shadow-black/30
-                overflow-hidden
+                relative w-full max-w-lg
+                bg-white rounded-3xl
+                shadow-2xl overflow-hidden
             ">
 
-                {/* نوار بالایی */}
-
                 <div className="
-                    h-2
-                    bg-gradient-to-l
-                    from-orange-400
-                    via-orange-500
-                    to-amber-400
+                    h-2 bg-gradient-to-l
+                    from-orange-400 via-orange-500 to-amber-400
                 " />
 
                 {/* هدر */}
-
                 <div className="
-                    bg-gradient-to-l
-                    from-[#0B1930]
-                    to-[#17395B]
-                    text-white
-                    text-center
-                    py-8
-                    px-5
+                    bg-gradient-to-l from-[#0B1930] to-[#17395B]
+                    text-white text-center py-8 px-5
                 ">
-
                     <div className="
-                        w-16
-                        h-16
-                        rounded-2xl
-                        bg-orange-500
-                        flex
-                        items-center
-                        justify-center
-                        mx-auto
-                        mb-4
-                        shadow-lg
-                        shadow-orange-500/30
+                        w-16 h-16 rounded-2xl bg-orange-500
+                        flex items-center justify-center
+                        mx-auto mb-4 shadow-lg
                     ">
-
                         <Plane size={34} />
-
                     </div>
 
                     <h1 className="text-2xl sm:text-3xl font-black">
-
                         سامانه مدیریت تردد فرودگاه
-
                     </h1>
 
                     <p className="mt-3 text-blue-200 text-sm">
-
                         Kish International Airport
-
                     </p>
-
                 </div>
 
-                {/* تب های ورود و ثبت نام */}
-
+                {/* تب ورود و ثبت نام */}
                 <div className="flex p-2 bg-[#EDF2F8]">
 
                     <button
@@ -348,14 +288,8 @@ export default function Enrollment() {
                         disabled={loading}
                         onClick={() => changeMode("login")}
                         className={`
-                            flex-1
-                            py-3
-                            rounded-xl
-                            font-bold
-                            flex
-                            items-center
-                            justify-center
-                            gap-2
+                            flex-1 py-3 rounded-xl font-bold
+                            flex items-center justify-center gap-2
                             transition-all
                             ${
                                 mode === "login"
@@ -364,11 +298,8 @@ export default function Enrollment() {
                             }
                         `}
                     >
-
                         <LogIn size={19} />
-
                         ورود
-
                     </button>
 
                     <button
@@ -376,14 +307,8 @@ export default function Enrollment() {
                         disabled={loading}
                         onClick={() => changeMode("register")}
                         className={`
-                            flex-1
-                            py-3
-                            rounded-xl
-                            font-bold
-                            flex
-                            items-center
-                            justify-center
-                            gap-2
+                            flex-1 py-3 rounded-xl font-bold
+                            flex items-center justify-center gap-2
                             transition-all
                             ${
                                 mode === "register"
@@ -392,54 +317,38 @@ export default function Enrollment() {
                             }
                         `}
                     >
-
                         <UserPlus size={19} />
-
                         ثبت نام
-
                     </button>
 
                 </div>
 
-                {/* محتوای فرم */}
-
+                {/* فرم */}
                 <div className="p-6 sm:p-8">
 
                     <div className="text-center mb-6">
 
                         <div className="
-                            w-12
-                            h-12
-                            rounded-xl
-                            bg-orange-50
-                            flex
-                            items-center
-                            justify-center
-                            mx-auto
-                            mb-3
+                            w-12 h-12 rounded-xl bg-orange-50
+                            flex items-center justify-center
+                            mx-auto mb-3
                         ">
-
                             <ShieldCheck
                                 size={27}
                                 className="text-orange-500"
                             />
-
                         </div>
 
                         <h2 className="text-xl font-black text-[#102744]">
-
                             {mode === "login"
                                 ? "ورود به حساب کاربری"
                                 : "ایجاد حساب کاربری"}
-
                         </h2>
 
                         <p className="text-sm text-gray-500 mt-2">
-
                             {mode === "login"
-                                ? "اطلاعات ورود خود را وارد کنید"
-                                : "اطلاعات موردنیاز را تکمیل کنید"}
-
+                                ? "نام کاربری و رمز عبور را وارد کنید"
+                                : "اطلاعات ثبت نام را تکمیل کنید"}
                         </p>
 
                     </div>
@@ -449,12 +358,9 @@ export default function Enrollment() {
                         className="space-y-4"
                     >
 
-                        {/* اطلاعات شخصی ثبت نام */}
-
+                        {/* نام و نام خانوادگی */}
                         {mode === "register" && (
-
                             <>
-
                                 <InputField
                                     icon={User}
                                     name="firstname"
@@ -472,231 +378,10 @@ export default function Enrollment() {
                                     onChange={handleChange}
                                     disabled={loading}
                                 />
-
-                                <InputField
-                                    icon={CreditCard}
-                                    name="national_code"
-                                    placeholder="کد ملی"
-                                    value={form.national_code}
-                                    onChange={handleChange}
-                                    disabled={loading}
-                                />
-
-                                <InputField
-                                    icon={Phone}
-                                    name="mobile"
-                                    placeholder="شماره موبایل"
-                                    value={form.mobile}
-                                    onChange={handleChange}
-                                    disabled={loading}
-                                />
-
-                                {/* انتخاب نوع حساب */}
-
-                                <div className="pt-3 space-y-3">
-
-                                    <h3 className="
-                                        font-black
-                                        text-[#102744]
-                                        text-base
-                                    ">
-
-                                        نوع حساب کاربری
-
-                                    </h3>
-
-                                    {/* کاربر سامانه */}
-
-                                    <button
-                                        type="button"
-                                        disabled={loading}
-                                        onClick={() =>
-                                            setForm(prev => ({
-                                                ...prev,
-                                                need_person_profile: false
-                                            }))
-                                        }
-                                        className={`
-                                            w-full
-                                            text-right
-                                            rounded-2xl
-                                            border-2
-                                            p-4
-                                            transition-all
-                                            ${
-                                                !form.need_person_profile
-                                                    ? "border-[#17395B] bg-[#EDF2F8] shadow-md"
-                                                    : "border-gray-200 hover:border-[#17395B]/50"
-                                            }
-                                        `}
-                                    >
-
-                                        <div className="flex items-center gap-3">
-
-                                            <div className="
-                                                w-12
-                                                h-12
-                                                rounded-xl
-                                                bg-[#102744]
-                                                flex
-                                                items-center
-                                                justify-center
-                                                shrink-0
-                                            ">
-
-                                                <Monitor
-                                                    size={25}
-                                                    className="text-orange-400"
-                                                />
-
-                                            </div>
-
-                                            <div className="flex-1">
-
-                                                <h4 className="font-bold text-[#102744]">
-
-                                                    فقط کاربر سامانه
-
-                                                </h4>
-
-                                                <p className="text-xs text-gray-500 mt-1">
-
-                                                    بدون نیاز به کارت تردد
-
-                                                </p>
-
-                                            </div>
-
-                                            <div className={`
-                                                w-5
-                                                h-5
-                                                rounded-full
-                                                border-2
-                                                flex
-                                                items-center
-                                                justify-center
-                                                ${
-                                                    !form.need_person_profile
-                                                        ? "border-orange-500"
-                                                        : "border-gray-300"
-                                                }
-                                            `}>
-
-                                                {!form.need_person_profile && (
-                                                    <div className="
-                                                        w-2.5
-                                                        h-2.5
-                                                        rounded-full
-                                                        bg-orange-500
-                                                    " />
-                                                )}
-
-                                            </div>
-
-                                        </div>
-
-                                    </button>
-
-                                    {/* نیاز به کارت تردد */}
-
-                                    <button
-                                        type="button"
-                                        disabled={loading}
-                                        onClick={() =>
-                                            setForm(prev => ({
-                                                ...prev,
-                                                need_person_profile: true
-                                            }))
-                                        }
-                                        className={`
-                                            w-full
-                                            text-right
-                                            rounded-2xl
-                                            border-2
-                                            p-4
-                                            transition-all
-                                            ${
-                                                form.need_person_profile
-                                                    ? "border-orange-500 bg-orange-50 shadow-md"
-                                                    : "border-gray-200 hover:border-orange-300"
-                                            }
-                                        `}
-                                    >
-
-                                        <div className="flex items-center gap-3">
-
-                                            <div className="
-                                                w-12
-                                                h-12
-                                                rounded-xl
-                                                bg-orange-500
-                                                flex
-                                                items-center
-                                                justify-center
-                                                shrink-0
-                                            ">
-
-                                                <BadgeCheck
-                                                    size={25}
-                                                    className="text-white"
-                                                />
-
-                                            </div>
-
-                                            <div className="flex-1">
-
-                                                <h4 className="font-bold text-[#102744]">
-
-                                                    نیاز به کارت تردد دارم
-
-                                                </h4>
-
-                                                <p className="text-xs text-gray-500 mt-1">
-
-                                                    ایجاد پروفایل پرسنلی و تکمیل اطلاعات
-
-                                                </p>
-
-                                            </div>
-
-                                            <div className={`
-                                                w-5
-                                                h-5
-                                                rounded-full
-                                                border-2
-                                                flex
-                                                items-center
-                                                justify-center
-                                                ${
-                                                    form.need_person_profile
-                                                        ? "border-orange-500"
-                                                        : "border-gray-300"
-                                                }
-                                            `}>
-
-                                                {form.need_person_profile && (
-                                                    <div className="
-                                                        w-2.5
-                                                        h-2.5
-                                                        rounded-full
-                                                        bg-orange-500
-                                                    " />
-                                                )}
-
-                                            </div>
-
-                                        </div>
-
-                                    </button>
-
-                                </div>
-
                             </>
-
                         )}
 
                         {/* نام کاربری */}
-
                         <InputField
                             icon={User}
                             name="username"
@@ -708,7 +393,6 @@ export default function Enrollment() {
                         />
 
                         {/* رمز عبور */}
-
                         <InputField
                             icon={Lock}
                             name="password"
@@ -725,9 +409,7 @@ export default function Enrollment() {
                         />
 
                         {/* تکرار رمز عبور */}
-
                         {mode === "register" && (
-
                             <InputField
                                 icon={Lock}
                                 name="confirm_password"
@@ -738,126 +420,234 @@ export default function Enrollment() {
                                 disabled={loading}
                                 autoComplete="new-password"
                             />
-
                         )}
 
-                        {/* پیام خطا */}
-
+                        {/* خطا */}
                         {error && (
-
-                            <div className="
-                                bg-red-50
-                                border
-                                border-red-200
-                                text-red-700
-                                rounded-xl
-                                p-3
-                                text-sm
-                            ">
-
+                            <div
+                                role="alert"
+                                className="
+                                    bg-red-50 border border-red-200
+                                    text-red-700 rounded-xl p-3 text-sm
+                                "
+                            >
                                 {error}
-
                             </div>
-
                         )}
 
                         {/* دکمه ارسال */}
-
                         <button
                             type="submit"
                             disabled={loading}
                             className="
-                                w-full
-                                py-4
-                                rounded-xl
-                                font-black
-                                text-white
-                                flex
-                                items-center
-                                justify-center
-                                gap-2
+                                w-full py-4 rounded-xl font-black
+                                text-white flex items-center justify-center gap-2
                                 transition-all
-                                bg-gradient-to-l
-                                from-orange-500
-                                to-orange-600
-                                hover:from-orange-600
-                                hover:to-orange-700
-                                shadow-lg
-                                shadow-orange-500/25
+                                bg-gradient-to-l from-orange-500 to-orange-600
+                                hover:from-orange-600 hover:to-orange-700
+                                shadow-lg shadow-orange-500/25
                                 active:scale-[0.98]
-                                disabled:opacity-60
-                                disabled:cursor-not-allowed
+                                disabled:opacity-60 disabled:cursor-not-allowed
                             "
                         >
-
                             {loading ? (
-
                                 <>
                                     <span className="
-                                        w-5
-                                        h-5
-                                        border-2
-                                        border-white/40
-                                        border-t-white
-                                        rounded-full
-                                        animate-spin
+                                        w-5 h-5 border-2
+                                        border-white/40 border-t-white
+                                        rounded-full animate-spin
                                     " />
-
                                     لطفاً صبر کنید...
-
                                 </>
-
                             ) : mode === "login" ? (
-
                                 <>
                                     <LogIn size={21} />
                                     ورود به سامانه
                                 </>
-
                             ) : (
-
                                 <>
                                     <UserPlus size={21} />
                                     ثبت نام
                                 </>
-
                             )}
-
                         </button>
 
                     </form>
 
-                    {/* پایین فرم */}
-
                     <div className="
-                        mt-6
-                        pt-5
-                        border-t
-                        border-gray-100
-                        text-center
+                        mt-6 pt-5 border-t border-gray-100 text-center
                     ">
-
                         <p className="text-xs text-gray-400">
-
                             سامانه هوشمند مدیریت تردد و کنترل دسترسی
-
                         </p>
-
                     </div>
 
                 </div>
-
             </div>
 
+            {/* =========================
+                مودال ثبت نام موفق
+                دقیقاً وسط صفحه
+            ========================= */}
+            {showSuccessModal && (
+                <div
+                    className="
+                        fixed inset-0 z-[99999]
+                        flex items-center justify-center
+                        w-screen h-screen
+                        bg-[#071326]/75 backdrop-blur-md
+                        p-4
+                    "
+                    onClick={closeSuccessModal}
+                >
+
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="success-title"
+                        className="
+                            relative w-full max-w-md
+                            max-h-[90vh] overflow-y-auto
+                            rounded-[2rem] bg-white
+                            p-8 sm:p-10 text-center
+                            shadow-2xl
+                            animate-[modalIn_0.3s_ease-out]
+                        "
+                        onClick={(e) => e.stopPropagation()}
+                    >
+
+                        {/* دکمه بستن */}
+                        <button
+                            type="button"
+                            onClick={closeSuccessModal}
+                            aria-label="بستن"
+                            className="
+                                absolute left-5 top-5
+                                w-9 h-9 rounded-full
+                                flex items-center justify-center
+                                bg-gray-100 text-gray-500
+                                hover:bg-gray-200 transition
+                            "
+                        >
+                            <X size={19} />
+                        </button>
+
+                        {/* آیکون موفقیت */}
+                        <div className="
+                            mx-auto mb-6
+                            w-24 h-24 rounded-full
+                            bg-green-50
+                            flex items-center justify-center
+                            relative
+                        ">
+                            <div className="
+                                absolute inset-2 rounded-full
+                                border-2 border-green-100
+                            " />
+
+                            <CheckCircle2
+                                size={58}
+                                strokeWidth={1.8}
+                                className="text-green-500 relative"
+                            />
+                        </div>
+
+                        <div className="
+                            inline-flex items-center gap-2
+                            rounded-full bg-green-50
+                            text-green-700 px-4 py-2
+                            text-xs font-bold mb-4
+                        ">
+                            <ShieldCheck size={16} />
+                            حساب کاربری ایجاد شد
+                        </div>
+
+                        <h2
+                            id="success-title"
+                            className="
+                                text-2xl sm:text-3xl
+                                font-black text-[#102744]
+                                mb-4
+                            "
+                        >
+                            ثبت نام با موفقیت انجام شد!
+                        </h2>
+
+                        <p className="
+                            text-gray-500 text-sm
+                            leading-8 mb-7
+                        ">
+                            کاربر گرامی، حساب کاربری شما با موفقیت ایجاد شد.
+                            اکنون می‌توانید با نام کاربری خود وارد سامانه شوید.
+                        </p>
+
+                        {/* نمایش نام کاربری */}
+                        <div className="
+                            bg-gray-50 border border-gray-100
+                            rounded-2xl p-4 mb-7
+                        ">
+                            <p className="text-xs text-gray-400 mb-2">
+                                نام کاربری شما
+                            </p>
+
+                            <p className="
+                                font-bold text-[#102744] text-lg
+                            ">
+                                {form.username}
+                            </p>
+                        </div>
+
+                        {/* بازگشت به ورود */}
+                        <button
+                            type="button"
+                            onClick={closeSuccessModal}
+                            className="
+                                w-full py-4 rounded-xl
+                                bg-gradient-to-l
+                                from-[#102744] to-[#1D4770]
+                                hover:from-[#17395B] hover:to-[#245786]
+                                text-white font-black
+                                flex items-center justify-center gap-2
+                                shadow-lg shadow-blue-900/20
+                                transition-all active:scale-[0.98]
+                            "
+                        >
+                            <LogIn size={21} />
+                            ورود به حساب کاربری
+                        </button>
+
+                        <p className="
+                            text-[11px] text-gray-400 mt-5
+                        ">
+                            سامانه مدیریت تردد فرودگاه
+                        </p>
+
+                    </div>
+                </div>
+            )}
+
+            {/* انیمیشن */}
+            <style>{`
+                @keyframes modalIn {
+                    from {
+                        opacity: 0;
+                        transform: translateY(20px) scale(0.95);
+                    }
+
+                    to {
+                        opacity: 1;
+                        transform: translateY(0) scale(1);
+                    }
+                }
+            `}</style>
+
         </div>
-
     );
-
 }
 
-
-// کامپوننت ورودی مشترک
-
+// =========================
+// ورودی مشترک
+// =========================
 function InputField({
     icon: Icon,
     name,
@@ -866,21 +656,16 @@ function InputField({
     onChange,
     type = "text",
     disabled = false,
-    autoComplete
+    autoComplete,
 }) {
-
     return (
-
         <div className="relative">
 
             <Icon
                 size={19}
                 className="
-                    absolute
-                    right-4
-                    top-1/2
-                    -translate-y-1/2
-                    text-orange-500
+                    absolute right-4 top-1/2
+                    -translate-y-1/2 text-orange-500
                     pointer-events-none
                 "
             />
@@ -894,28 +679,16 @@ function InputField({
                 disabled={disabled}
                 autoComplete={autoComplete}
                 className="
-                    w-full
-                    border
-                    border-gray-200
-                    rounded-xl
-                    py-3.5
-                    pr-12
-                    pl-4
-                    bg-gray-50
-                    text-[#102744]
-                    outline-none
-                    transition-all
+                    w-full border border-gray-200 rounded-xl
+                    py-3.5 pr-12 pl-4 bg-gray-50
+                    text-[#102744] outline-none transition-all
                     placeholder:text-gray-400
-                    focus:border-orange-500
-                    focus:bg-white
-                    focus:ring-4
-                    focus:ring-orange-500/10
+                    focus:border-orange-500 focus:bg-white
+                    focus:ring-4 focus:ring-orange-500/10
                     disabled:opacity-60
                 "
             />
 
         </div>
-
     );
-
 }
