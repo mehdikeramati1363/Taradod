@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-
+import api from "../services/api";
 import {
     UserRound,
     Users,
@@ -308,60 +308,55 @@ export default function PersonTable({
     // دریافت اطلاعات کامل شخص
     // =================================================
 
-    const showPersonDetails = async (person) => {
+ 
 
-        if (!person?.id) {
-            alert("شناسه شخص معتبر نیست");
-            return;
+const showPersonDetails = async (person) => {
+    if (!person?.id) {
+        alert("شناسه شخص معتبر نیست");
+        return;
+    }
+
+    setDetailPerson(person);
+    setShowMoreInfo(false);
+    setLoadingDetails(true);
+
+    try {
+        console.log("درخواست جزئیات شخص:", person.id);
+
+        const response = await api.get(
+            `/persons/${person.id}`,
+            { timeout: 15000 }
+        );
+
+        console.log("پاسخ جزئیات شخص:", response.data);
+
+        const result = response.data;
+
+        if (!result.success || !result.data) {
+            throw new Error(
+                result.message || "اطلاعات شخص پیدا نشد"
+            );
         }
 
-        setDetailPerson(person);
-        setShowMoreInfo(false);
-        setLoadingDetails(true);
+        setDetailPerson(result.data);
 
-        try {
+    } catch (error) {
+        console.error("DETAIL PERSON ERROR:", error);
 
-            const response = await fetch(
-                `${SERVER_URL}/api/persons/${person.id}`,
-                {
-                    method: "GET",
-                    headers: {
-                        Accept: "application/json"
-                    }
-                }
-            );
+        alert(
+            error.code === "ECONNABORTED"
+                ? "زمان دریافت اطلاعات به پایان رسید."
+                : error.response?.data?.message ||
+                  error.message ||
+                  "خطا در دریافت اطلاعات شخص"
+        );
 
-            if (!response.ok) {
-                throw new Error(
-                    `خطا در دریافت اطلاعات شخص: ${response.status}`
-                );
-            }
+    } finally {
+        console.log("پایان دریافت جزئیات");
+        setLoadingDetails(false);
+    }
+};
 
-            const result = await response.json();
-
-            if (!result.success || !result.data) {
-                throw new Error(
-                    "اطلاعات کامل شخص در سرور پیدا نشد"
-                );
-            }
-
-            setDetailPerson(result.data);
-
-        } catch (error) {
-
-            console.error("DETAIL PERSON ERROR:", error);
-
-            alert(
-                error.message ||
-                "خطا در دریافت اطلاعات پرونده شخص"
-            );
-
-        } finally {
-
-            setLoadingDetails(false);
-
-        }
-    };
 
     // =================================================
     // بستن پنجره

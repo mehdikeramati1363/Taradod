@@ -67,17 +67,27 @@ function getOptionalId(value, fieldName) {
 // =====================================================
 // AUTHENTICATED USER
 // =====================================================
-
 function getAuthenticatedUserId(req) {
-    const userId = Number(req.user?.id);
+    console.log("========== USER ID DEBUG ==========");
+    console.log("REQ USER:", req.user);
+    console.log("ID:", req.user?.id);
+    console.log("USER ID:", req.user?.userId);
+    console.log("USER_ID:", req.user?.user_id);
+    console.log("===================================");
+
+    const rawUserId =
+        req.user?.id ??
+        req.user?.userId ??
+        req.user?.user_id;
+
+    const userId = Number(rawUserId);
 
     if (!Number.isSafeInteger(userId) || userId <= 0) {
-        throw createError('کاربر واردشده معتبر نیست.', 401);
+        throw createError("کاربر واردشده معتبر نیست.", 401);
     }
 
     return userId;
 }
-
 function getUserGroupUuid(req) {
     return req.user?.group_uuid || null;
 }
@@ -263,14 +273,15 @@ logPersonModel();
 // GET /api/persons/search
 // =====================================================
 
+
 exports.search = async (req, res) => {
     try {
-        const userGroupUuid = getUserGroupUuid(req);
+        const userId = Number(req.user?.id);
 
-        if (!userGroupUuid) {
-            return res.status(403).json({
+        if (!Number.isSafeInteger(userId) || userId <= 0) {
+            return res.status(401).json({
                 success: false,
-                message: 'گروه کاربری شما مشخص نیست.'
+                message: 'کاربر احراز هویت نشده است.'
             });
         }
 
@@ -285,10 +296,11 @@ exports.search = async (req, res) => {
         }
 
         const where = {
-            group_uuid: userGroupUuid
+            user_id: userId
         };
 
         if (type === 'national_code') {
+
             if (!/^\d{10}$/.test(value)) {
                 return res.status(400).json({
                     success: false,
@@ -299,12 +311,8 @@ exports.search = async (req, res) => {
             where.national_code = value;
 
         } else if (type === 'group_uuid') {
-            if (value !== userGroupUuid) {
-                return res.status(403).json({
-                    success: false,
-                    message: 'شما اجازه دسترسی به این گروه را ندارید.'
-                });
-            }
+
+            where.group_uuid = value;
 
         } else {
             return res.status(400).json({
@@ -330,38 +338,49 @@ exports.search = async (req, res) => {
 
         return res.status(500).json({
             success: false,
-            message: 'خطا در جست‌وجوی اشخاص.'
+            message: 'خطا در جست‌وجوی اشخاص.',
+            error: error.message
         });
     }
 };
+
 
 // =====================================================
 // SHOW PERSON
 // GET /api/persons/:id
 // =====================================================
 
+
 exports.show = async (req, res) => {
     try {
-        const groupUuid = getUserGroupUuid(req);
+        const userId = Number(req.user?.id);
+        const personId = Number(req.params.id);
 
-        if (!groupUuid) {
-            return res.status(403).json({
+        if (!Number.isSafeInteger(userId) || userId <= 0) {
+            return res.status(401).json({
                 success: false,
-                message: 'گروه کاربری شما مشخص نیست.'
+                message: 'کاربر احراز هویت نشده است.'
+            });
+        }
+
+        if (!Number.isSafeInteger(personId) || personId <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'شناسه شخص معتبر نیست.'
             });
         }
 
         const person = await Person.findOne({
             where: {
-                id: req.params.id,
-                group_uuid: groupUuid
+                id: personId,
+                user_id: userId
             }
         });
 
         if (!person) {
             return res.status(404).json({
                 success: false,
-                message: 'شخص یافت نشد.'
+                message: 'شخص یافت نشد یا متعلق به شما نیست.'
             });
         }
 
@@ -397,25 +416,27 @@ exports.show = async (req, res) => {
     }
 };
 
+
 // =====================================================
 // INDEX PERSONS
 // GET /api/persons
 // =====================================================
 
+
 exports.index = async (req, res) => {
     try {
-        const groupUuid = getUserGroupUuid(req);
+        const userId = Number(req.user?.id);
 
-        if (!groupUuid) {
-            return res.status(403).json({
+        if (!Number.isSafeInteger(userId) || userId <= 0) {
+            return res.status(401).json({
                 success: false,
-                message: 'گروه کاربری مشخص نیست.'
+                message: 'کاربر احراز هویت نشده است.'
             });
         }
 
         const persons = await Person.findAll({
             where: {
-                group_uuid: groupUuid
+                user_id: userId
             },
 
             include: [
@@ -462,6 +483,7 @@ exports.index = async (req, res) => {
         });
     }
 };
+
 
 // =====================================================
 // STORE PERSON GROUP

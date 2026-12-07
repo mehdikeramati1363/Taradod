@@ -1,13 +1,15 @@
+
 const express = require("express");
 const router = express.Router();
 
 const upload = require("../middlewares/upload");
+const verifyToken = require("../middlewares/verifyToken");
 const PersonController = require("../controllers/PersonController");
 
-// =====================================================
+// احراز هویت تمام مسیرهای پرسنل
+router.use(verifyToken);
+
 // جست‌وجوی پرسنل
-// GET /api/persons/search?type=national_code&value=...
-// =====================================================
 router.get("/search", PersonController.search);
 
 // دریافت همه پرسنل
