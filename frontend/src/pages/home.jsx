@@ -57,6 +57,72 @@ function PersonAvatar({ person }) {
         setImageError(false);
     }, [photoUrl]);
 
+/**** */
+
+
+const handlePrintReport = () => {
+    window.print();
+};
+
+const handleDownloadReport = () => {
+    const headers = [
+        "ردیف",
+        "نام",
+        "نام خانوادگی",
+        "نام پدر",
+        "کد ملی",
+        "ملیت",
+        "مذهب",
+        "تحصیلات",
+        "تاریخ تولد",
+        "کد پستی",
+        "محل کار",
+        "محل سکونت"
+    ];
+
+    const rows = filteredPersons.map((person, index) => [
+        index + 1,
+        person.firstname,
+        person.lastname,
+        person.fathername,
+        person.national_code,
+        person.nationality,
+        person.religion,
+        person.education,
+        person.birth_date,
+        person.postal_code,
+        person.workplace,
+        person.residence
+    ]);
+
+    const csv = [
+        headers,
+        ...rows
+    ].map(row =>
+        row.map(value =>
+            `"${String(value ?? "").replace(/"/g, '""')}"`
+        ).join(",")
+    ).join("\n");
+
+    const blob = new Blob(
+        ["\uFEFF" + csv],
+        { type: "text/csv;charset=utf-8;" }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "personnel-report.csv";
+    link.click();
+
+    URL.revokeObjectURL(url);
+};
+
+
+
+/*** */
+
     return (
         <div className="w-12 h-12 rounded-full bg-slate-200 flex items-center justify-center overflow-hidden mx-auto">
             {photoUrl && !imageError ? (

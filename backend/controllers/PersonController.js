@@ -67,14 +67,8 @@ function getOptionalId(value, fieldName) {
 // =====================================================
 // AUTHENTICATED USER
 // =====================================================
-function getAuthenticatedUserId(req) {
-    console.log("========== USER ID DEBUG ==========");
-    console.log("REQ USER:", req.user);
-    console.log("ID:", req.user?.id);
-    console.log("USER ID:", req.user?.userId);
-    console.log("USER_ID:", req.user?.user_id);
-    console.log("===================================");
 
+function getAuthenticatedUserId(req) {
     const rawUserId =
         req.user?.id ??
         req.user?.userId ??
@@ -83,13 +77,10 @@ function getAuthenticatedUserId(req) {
     const userId = Number(rawUserId);
 
     if (!Number.isSafeInteger(userId) || userId <= 0) {
-        throw createError("کاربر واردشده معتبر نیست.", 401);
+        throw createError('کاربر واردشده معتبر نیست.', 401);
     }
 
     return userId;
-}
-function getUserGroupUuid(req) {
-    return req.user?.group_uuid || null;
 }
 
 // =====================================================
@@ -158,7 +149,9 @@ function getPersonIndexFromFile(file) {
 
 async function getPersonDocuments(personId, transaction = null) {
     return Document.findAll({
-        where: { person_id: personId },
+        where: {
+            person_id: personId
+        },
         ...(transaction ? { transaction } : {})
     });
 }
@@ -167,7 +160,9 @@ async function getGroupEquipments(groupUuid, transaction = null) {
     if (!groupUuid) return [];
 
     return Equipment.findAll({
-        where: { group_uuid: groupUuid },
+        where: {
+            group_uuid: groupUuid
+        },
         ...(transaction ? { transaction } : {})
     });
 }
@@ -192,6 +187,25 @@ function getErrorStatus(error) {
     }
 
     return 500;
+}
+
+function sendError(res, error, defaultMessage) {
+    const statusCode = getErrorStatus(error);
+
+    console.error('PERSON CONTROLLER ERROR:', {
+        statusCode,
+        name: error.name,
+        message: error.message
+    });
+
+    return res.status(statusCode).json({
+        success: false,
+        message: statusCode === 401
+            ? 'ابتدا وارد حساب کاربری شوید.'
+            : error.message || defaultMessage,
+        error: error.message,
+        name: error.name
+    });
 }
 
 // =====================================================
@@ -273,26 +287,17 @@ logPersonModel();
 // GET /api/persons/search
 // =====================================================
 
-
 exports.search = async (req, res) => {
     try {
-        const userId = Number(req.user?.id);
-
-        if (!Number.isSafeInteger(userId) || userId <= 0) {
-            return res.status(401).json({
-                success: false,
-                message: 'کاربر احراز هویت نشده است.'
-            });
-        }
+        const userId = getAuthenticatedUserId(req);
 
         const type = String(req.query.type || '').trim();
         const value = String(req.query.value || '').trim();
 
         if (!type || !value) {
-            return res.status(400).json({
-                success: false,
-                message: 'نوع و مقدار جست‌وجو الزامی است.'
-            });
+            throw createError(
+                'نوع و مقدار جست‌وجو الزامی است.'
+            );
         }
 
         const where = {
@@ -300,25 +305,21 @@ exports.search = async (req, res) => {
         };
 
         if (type === 'national_code') {
-
             if (!/^\d{10}$/.test(value)) {
-                return res.status(400).json({
-                    success: false,
-                    message: 'کد ملی باید دقیقاً ۱۰ رقم باشد.'
-                });
+                throw createError(
+                    'کد ملی باید دقیقاً ۱۰ رقم باشد.'
+                );
             }
 
             where.national_code = value;
 
         } else if (type === 'group_uuid') {
-
             where.group_uuid = value;
 
         } else {
-            return res.status(400).json({
-                success: false,
-                message: 'نوع جست‌وجو معتبر نیست.'
-            });
+            throw createError(
+                'نوع جست‌وجو معتبر نیست.'
+            );
         }
 
         const persons = await Person.findAll({
@@ -334,40 +335,26 @@ exports.search = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('PERSON SEARCH ERROR:', error);
-
-        return res.status(500).json({
-            success: false,
-            message: 'خطا در جست‌وجوی اشخاص.',
-            error: error.message
-        });
+        return sendError(
+            res,
+            error,
+            'خطا در جست‌وجوی اشخاص.'
+        );
     }
 };
-
 
 // =====================================================
 // SHOW PERSON
 // GET /api/persons/:id
 // =====================================================
 
-
 exports.show = async (req, res) => {
     try {
-        const userId = Number(req.user?.id);
+        const userId = getAuthenticatedUserId(req);
         const personId = Number(req.params.id);
 
-        if (!Number.isSafeInteger(userId) || userId <= 0) {
-            return res.status(401).json({
-                success: false,
-                message: 'کاربر احراز هویت نشده است.'
-            });
-        }
-
         if (!Number.isSafeInteger(personId) || personId <= 0) {
-            return res.status(400).json({
-                success: false,
-                message: 'شناسه شخص معتبر نیست.'
-            });
+            throw createError('شناسه شخص معتبر نیست.');
         }
 
         const person = await Person.findOne({
@@ -386,9 +373,10 @@ exports.show = async (req, res) => {
 
         const item = person.toJSON();
 
-        item.photo = item.photo || null;
         item.documents = await getPersonDocuments(person.id);
-        item.equipments = await getGroupEquipments(person.group_uuid);
+        item.equipments = await getGroupEquipments(
+            person.group_uuid
+        );
 
         const photo = item.documents.find(doc =>
             (doc.file_type || doc.mimetype || '').startsWith('image/')
@@ -406,33 +394,22 @@ exports.show = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('PERSON SHOW ERROR:', error);
-
-        return res.status(500).json({
-            success: false,
-            message: 'خطا در دریافت اطلاعات شخص.',
-            error: error.message
-        });
+        return sendError(
+            res,
+            error,
+            'خطا در دریافت اطلاعات شخص.'
+        );
     }
 };
-
 
 // =====================================================
 // INDEX PERSONS
 // GET /api/persons
 // =====================================================
 
-
 exports.index = async (req, res) => {
     try {
-        const userId = Number(req.user?.id);
-
-        if (!Number.isSafeInteger(userId) || userId <= 0) {
-            return res.status(401).json({
-                success: false,
-                message: 'کاربر احراز هویت نشده است.'
-            });
-        }
+        const userId = getAuthenticatedUserId(req);
 
         const persons = await Person.findAll({
             where: {
@@ -474,16 +451,13 @@ exports.index = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('PERSON INDEX ERROR:', error);
-
-        return res.status(500).json({
-            success: false,
-            message: 'خطا در دریافت فهرست اشخاص.',
-            error: error.message
-        });
+        return sendError(
+            res,
+            error,
+            'خطا در دریافت فهرست اشخاص.'
+        );
     }
 };
-
 
 // =====================================================
 // STORE PERSON GROUP
@@ -497,9 +471,8 @@ exports.store = async (req, res) => {
     let currentOperation = 'INITIALIZATION';
 
     try {
-
         // =============================================
-        // GET AUTHENTICATED USER ID
+        // AUTHENTICATED USER
         // =============================================
 
         currentOperation = 'GET AUTHENTICATED USER';
@@ -512,7 +485,7 @@ exports.store = async (req, res) => {
         console.log('CONTENT TYPE:', req.headers['content-type']);
 
         // =============================================
-        // READ UPLOADED FILES
+        // UPLOADED FILES
         // =============================================
 
         currentOperation = 'READ UPLOADED FILES';
@@ -527,8 +500,6 @@ exports.store = async (req, res) => {
             size: file.size
         })));
 
-        console.log('BODY:', req.body);
-
         // =============================================
         // PARSE PERSON DATA
         // =============================================
@@ -542,7 +513,9 @@ exports.store = async (req, res) => {
         );
 
         if (!Array.isArray(personsData) || personsData.length === 0) {
-            throw createError('حداقل یک شخص باید ثبت شود.');
+            throw createError(
+                'حداقل یک شخص باید ثبت شود.'
+            );
         }
 
         // =============================================
@@ -558,7 +531,9 @@ exports.store = async (req, res) => {
         );
 
         if (!Array.isArray(equipments)) {
-            throw createError('ساختار اطلاعات تجهیزات معتبر نیست.');
+            throw createError(
+                'ساختار اطلاعات تجهیزات معتبر نیست.'
+            );
         }
 
         // =============================================
@@ -575,14 +550,18 @@ exports.store = async (req, res) => {
                 typeof person !== 'object' ||
                 Array.isArray(person)
             ) {
-                throw createError(`اطلاعات شخص شماره ${i + 1} معتبر نیست.`);
+                throw createError(
+                    `اطلاعات شخص شماره ${i + 1} معتبر نیست.`
+                );
             }
 
             if (
                 typeof person.firstname !== 'string' ||
                 !person.firstname.trim()
             ) {
-                throw createError(`نام شخص شماره ${i + 1} الزامی است.`);
+                throw createError(
+                    `نام شخص شماره ${i + 1} الزامی است.`
+                );
             }
 
             if (
@@ -709,7 +688,6 @@ exports.store = async (req, res) => {
         for (let i = 0; i < personsData.length; i++) {
             const data = personsData[i];
 
-            // اطلاعات اصلی شخص
             const personPayload = {
                 ...getPersonPayload(
                     data,
@@ -717,7 +695,7 @@ exports.store = async (req, res) => {
                     i === 0
                 ),
 
-                // کاربر ثبت کننده شخص
+                // ثبت مالکیت رکورد بر اساس کاربر احراز هویت‌شده
                 user_id: userId
             };
 
@@ -833,8 +811,6 @@ exports.store = async (req, res) => {
             message: 'گروه پرسنلی با موفقیت ثبت شد.',
 
             group_uuid: groupUuid,
-
-            // کاربر ثبت کننده
             user_id: userId,
 
             leader_id: savedPersons[0].id,
@@ -850,10 +826,7 @@ exports.store = async (req, res) => {
                 id: person.id,
                 firstname: person.firstname,
                 lastname: person.lastname,
-
-                // کاربر ثبت کننده هر شخص
                 user_id: person.user_id,
-
                 group_uuid: person.group_uuid,
                 is_leader: person.is_leader,
                 workplace: person.workplace,
@@ -868,7 +841,6 @@ exports.store = async (req, res) => {
         });
 
     } catch (error) {
-
         console.error('\n========== PERSON STORE ERROR ==========');
         console.error('FAILED OPERATION:', currentOperation);
         console.error('ERROR NAME:', error.name);
@@ -944,30 +916,30 @@ exports.store = async (req, res) => {
 // =====================================================
 // UPDATE PERSON
 // PUT /api/persons/:id
+// فقط مالک رکورد اجازه ویرایش دارد
 // =====================================================
 
 exports.update = async (req, res) => {
     try {
-        const groupUuid = getUserGroupUuid(req);
+        const userId = getAuthenticatedUserId(req);
 
-        if (!groupUuid) {
-            return res.status(403).json({
-                success: false,
-                message: 'گروه کاربری شما مشخص نیست.'
-            });
+        const personId = Number(req.params.id);
+
+        if (!Number.isSafeInteger(personId) || personId <= 0) {
+            throw createError('شناسه شخص معتبر نیست.');
         }
 
         const person = await Person.findOne({
             where: {
-                id: req.params.id,
-                group_uuid: groupUuid
+                id: personId,
+                user_id: userId
             }
         });
 
         if (!person) {
             return res.status(404).json({
                 success: false,
-                message: 'شخص یافت نشد.'
+                message: 'شخص یافت نشد یا متعلق به شما نیست.'
             });
         }
 
@@ -1025,7 +997,7 @@ exports.update = async (req, res) => {
             throw createError('نام خانوادگی معتبر نیست.');
         }
 
-        // user_id در ویرایش از درخواست دریافت نمی‌شود
+        // user_id و group_uuid از درخواست قابل تغییر نیستند
         await person.update(updates);
 
         return res.status(200).json({
@@ -1035,21 +1007,18 @@ exports.update = async (req, res) => {
         });
 
     } catch (error) {
-        console.error('PERSON UPDATE ERROR:', error);
-
-        return res.status(getErrorStatus(error)).json({
-            success: false,
-            message: error.message || 'ویرایش اطلاعات شخص ناموفق بود.',
-            error: error.message,
-            name: error.name,
-            fields: error.fields || null
-        });
+        return sendError(
+            res,
+            error,
+            'ویرایش اطلاعات شخص ناموفق بود.'
+        );
     }
 };
 
 // =====================================================
 // DESTROY PERSON
 // DELETE /api/persons/:id
+// فقط مالک رکورد اجازه حذف دارد
 // =====================================================
 
 exports.destroy = async (req, res) => {
@@ -1057,21 +1026,20 @@ exports.destroy = async (req, res) => {
     let personFiles = [];
 
     try {
-        const groupUuid = getUserGroupUuid(req);
+        const userId = getAuthenticatedUserId(req);
 
-        if (!groupUuid) {
-            return res.status(403).json({
-                success: false,
-                message: 'گروه کاربری شما مشخص نیست.'
-            });
+        const personId = Number(req.params.id);
+
+        if (!Number.isSafeInteger(personId) || personId <= 0) {
+            throw createError('شناسه شخص معتبر نیست.');
         }
 
         transaction = await sequelize.transaction();
 
         const person = await Person.findOne({
             where: {
-                id: req.params.id,
-                group_uuid: groupUuid
+                id: personId,
+                user_id: userId
             },
             transaction
         });
@@ -1082,7 +1050,7 @@ exports.destroy = async (req, res) => {
 
             return res.status(404).json({
                 success: false,
-                message: 'شخص یافت نشد.'
+                message: 'شخص یافت نشد یا متعلق به شما نیست.'
             });
         }
 
@@ -1096,7 +1064,9 @@ exports.destroy = async (req, res) => {
             .filter(Boolean);
 
         await Document.destroy({
-            where: { person_id: person.id },
+            where: {
+                person_id: person.id
+            },
             transaction
         });
 
@@ -1104,6 +1074,10 @@ exports.destroy = async (req, res) => {
 
         await transaction.commit();
         transaction = null;
+
+        // =============================================
+        // DELETE PHYSICAL FILES
+        // =============================================
 
         const uploadRoot = path.resolve(
             process.cwd(),
@@ -1165,12 +1139,10 @@ exports.destroy = async (req, res) => {
             transaction = null;
         }
 
-        console.error('PERSON DELETE ERROR:', error);
-
-        return res.status(getErrorStatus(error)).json({
-            success: false,
-            message: 'حذف شخص ناموفق بود.',
-            error: error.message
-        });
+        return sendError(
+            res,
+            error,
+            'حذف شخص ناموفق بود.'
+        );
     }
 };

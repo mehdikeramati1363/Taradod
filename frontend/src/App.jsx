@@ -9,7 +9,7 @@ function App() {
         <Routes>
             <Route path="/" element={<Loginx />} />
             <Route path="/login" element={<Loginx />} />
-            <Route path="/home" element={<Home />} />
+            <Route path="/home/*" element={<Home />} />
 
             <Route
                 path="*"

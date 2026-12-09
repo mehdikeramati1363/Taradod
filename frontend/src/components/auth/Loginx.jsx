@@ -14,7 +14,7 @@ import {
     X,
 } from "lucide-react";
 
-const API_URL = "http://localhost:3000/api";
+const API_URL = "http://172.17.45.20:3000/api";
 
 export default function Enrollment() {
     const navigate = useNavigate();

@@ -20,7 +20,8 @@
     "react-hook-form": "^7.82.0",
     "react-multi-date-picker": "^4.4.0",
     "react-router-dom": "^7.18.1",
-    "sweetalert2": "^11.26.25"
+    "sweetalert2": "^11.26.25",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
